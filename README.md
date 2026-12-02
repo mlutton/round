@@ -29,3 +29,12 @@ Python 3.11 or later, standard library only. Tests:
 ```
 python3 -m unittest discover -s tests/by_value
 ```
+
+Make a fresh Git place from an item's fixture and print its base commit:
+
+```
+python3 -m round place <item file> <folder>
+```
+
+The destination folder must not exist. The example items and fixtures are in
+`samples/`.

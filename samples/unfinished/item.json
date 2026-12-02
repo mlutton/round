@@ -1,0 +1,71 @@
+{
+  "schema": "item/0",
+  "id": "dispatch-priority",
+  "request": "queue-priority",
+  "sequence": 1,
+  "parent": null,
+  "ask": "Have the dispatch adapter send integer priorities to the queue: 1 for urgent and 2 for routine. The policy for labels the queue has never seen is still open.",
+  "place": {
+    "fixture": "place",
+    "support": "support",
+    "base_commit": "ca6b4cb807a722f273224ba14fdfd269852c4629"
+  },
+  "starting_facts": [
+    {
+      "name": "the new priority tests fail at base",
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest"
+      ],
+      "expect": {
+        "exit_code": 1,
+        "stdout": null
+      }
+    }
+  ],
+  "steps": [
+    {
+      "name": "build",
+      "command": [
+        "/usr/bin/python3",
+        "{support}/apply.py"
+      ],
+      "mark": "judgment",
+      "time_limit_seconds": 60,
+      "by": "executor",
+      "note": ""
+    }
+  ],
+  "cases": [
+    {
+      "name": "urgent",
+      "given": "The dispatch queue is empty.",
+      "when": "The adapter sends urgent.",
+      "then": "The queue receives integer 1.",
+      "test": "test_dispatch.DispatchCases.test_urgent"
+    },
+    {
+      "name": "routine",
+      "given": "The dispatch queue is empty.",
+      "when": "The adapter sends routine.",
+      "then": "The queue receives integer 2.",
+      "test": "test_dispatch.DispatchCases.test_routine"
+    }
+  ],
+  "checks": [
+    {
+      "name": "run the tests",
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest"
+      ]
+    }
+  ],
+  "outside": [],
+  "inherits_checks_from": [],
+  "additional_context": ""
+}

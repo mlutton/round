@@ -1,0 +1,107 @@
+{
+  "schema": "item/0",
+  "id": "controller-mode",
+  "request": "capacity-mode",
+  "sequence": 1,
+  "parent": null,
+  "ask": "Classify the filesystem name from stat: cgroup2fs means unified, cgroupfs means legacy, and any other name means unknown. Ignore trailing newlines. Verify against the live host by feeding the host command's output to controller_mode and comparing with the captured case.",
+  "place": {
+    "fixture": "place",
+    "support": "support",
+    "base_commit": "f33786c3cb3648a12ab3df09693689609265f0c5"
+  },
+  "starting_facts": [
+    {
+      "name": "the existing unknown-filesystem test passes",
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "test_capacity.CapacityTests"
+      ],
+      "expect": {
+        "exit_code": 0,
+        "stdout": null
+      }
+    },
+    {
+      "name": "the new controller-mode tests fail at base",
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "test_capacity.ControllerModeCases"
+      ],
+      "expect": {
+        "exit_code": 1,
+        "stdout": null
+      }
+    }
+  ],
+  "steps": [
+    {
+      "name": "build",
+      "command": [
+        "/usr/bin/python3",
+        "{support}/apply.py"
+      ],
+      "mark": "judgment",
+      "time_limit_seconds": 60,
+      "by": "executor",
+      "note": ""
+    },
+    {
+      "name": "verify the live controller filesystem",
+      "command": [
+        "/usr/bin/stat",
+        "-f",
+        "-c",
+        "%T",
+        "/sys/fs/cgroup"
+      ],
+      "mark": "mechanical",
+      "time_limit_seconds": 15,
+      "by": "other",
+      "note": "The host operator collects the live filesystem type and compares the classification with the captured case. The executor cannot see the host cgroup filesystem."
+    }
+  ],
+  "cases": [
+    {
+      "name": "unified",
+      "given": "The captured filesystem name is cgroup2fs.",
+      "when": "controller_mode reads the filesystem name.",
+      "then": "It returns unified.",
+      "test": "test_capacity.ControllerModeCases.test_unified_host_capture"
+    },
+    {
+      "name": "legacy",
+      "given": "The filesystem name is cgroupfs with a trailing newline.",
+      "when": "controller_mode reads the filesystem name.",
+      "then": "It returns legacy.",
+      "test": "test_capacity.ControllerModeCases.test_legacy"
+    },
+    {
+      "name": "unknown",
+      "given": "The filesystem name is tmpfs.",
+      "when": "controller_mode reads the filesystem name.",
+      "then": "It returns unknown.",
+      "test": "test_capacity.CapacityTests.test_unknown"
+    }
+  ],
+  "checks": [
+    {
+      "name": "run the tests",
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest"
+      ]
+    }
+  ],
+  "outside": [],
+  "inherits_checks_from": [],
+  "additional_context": ""
+}

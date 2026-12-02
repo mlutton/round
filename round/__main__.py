@@ -1,13 +1,27 @@
-"""The command line: `python3 -m round validate item|outcome <file>`."""
+"""The round command line."""
 
+import subprocess
 import sys
+from pathlib import Path
 
-from round import schema
+from round import place, schema
 
-USAGE = "usage: python3 -m round validate item|outcome <file>"
+USAGE = (
+    "usage: python3 -m round validate item|outcome <file>\n"
+    "       python3 -m round place <item file> <folder>"
+)
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[0] == "place":
+        try:
+            commit = place.make_place(Path(argv[1]), Path(argv[2]))
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f"cannot make place: {error}", file=sys.stderr)
+            return 1
+        print(commit)
+        return 0
+
     if len(argv) != 3 or argv[0] != "validate" or argv[1] not in schema.NAMES:
         print(USAGE, file=sys.stderr)
         return 2
