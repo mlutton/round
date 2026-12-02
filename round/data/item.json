@@ -1,0 +1,146 @@
+{
+  "schema_version": 0,
+  "about": "An item: one piece of work for one run, never changed once written. One JSON object. Every field is required and no other field is allowed. A list may be empty unless it says it may not. A text is not blank unless it says it may be.",
+  "defs": {
+    "id": {
+      "kind": "pattern",
+      "pattern": "[a-z0-9-]{1,40}",
+      "expects": "1 to 40 characters of a-z, 0-9 and -",
+      "about": "An item id."
+    },
+    "hex40": {
+      "kind": "pattern",
+      "pattern": "[0-9a-f]{40}",
+      "expects": "40 lower-case hex characters",
+      "about": "A commit id."
+    },
+    "relative_path": {
+      "kind": "pattern",
+      "pattern": "[^/\\n][^\\n]*",
+      "expects": "a relative path (text that does not start with a slash)",
+      "about": "A path resolved against the folder that holds the item file."
+    },
+    "command": {
+      "kind": "list",
+      "items": {"kind": "text"},
+      "non_empty": true,
+      "first_absolute": true,
+      "about": "A command: a non-empty list of text whose first item is an absolute path. In any command list, the exact text {support} inside an item after the first stands for the absolute path of the support folder (place.support); nothing else is substituted."
+    }
+  },
+  "fields": [
+    {"name": "schema", "kind": "const", "value": "item/0", "about": "The shape and its version."},
+    {"name": "id", "kind": "ref", "ref": "id", "about": "This item's id."},
+    {"name": "request", "kind": "text", "about": "The chain's id (the tracker ticket)."},
+    {"name": "sequence", "kind": "integer", "at_least": 1, "about": "The item's place in its chain, from 1."},
+    {
+      "name": "parent",
+      "kind": "object",
+      "nullable": true,
+      "about": "null for a first item; otherwise the item this one follows and why.",
+      "fields": [
+        {"name": "item", "kind": "ref", "ref": "id", "about": "The parent item's id."},
+        {"name": "link", "kind": "word", "words": ["fix", "re-run", "reshape"], "about": "How this item follows its parent."},
+        {"name": "reason", "kind": "text", "about": "Why."}
+      ]
+    },
+    {"name": "ask", "kind": "text", "about": "What is asked."},
+    {
+      "name": "place",
+      "kind": "object",
+      "about": "Where the work is done.",
+      "fields": [
+        {"name": "fixture", "kind": "ref", "ref": "relative_path", "about": "The folder the place is made from."},
+        {"name": "support", "kind": "ref", "ref": "relative_path", "nullable": true, "about": "A folder the box may read, or null."},
+        {"name": "base_commit", "kind": "ref", "ref": "hex40", "about": "The commit the work starts from."}
+      ]
+    },
+    {
+      "name": "starting_facts",
+      "kind": "list",
+      "about": "Facts a command can rerun, checked before a run starts.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "name", "kind": "text", "about": "What the fact is."},
+          {"name": "command", "kind": "ref", "ref": "command", "about": "The command that shows it."},
+          {
+            "name": "expect",
+            "kind": "object",
+            "about": "What the command should give.",
+            "fields": [
+              {"name": "exit_code", "kind": "integer", "about": "The exit code."},
+              {"name": "stdout", "kind": "text", "blank_ok": true, "nullable": true, "about": "The standard output; null means it is not compared."}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "steps",
+      "kind": "list",
+      "non_empty": true,
+      "about": "The steps, in order.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "name", "kind": "text", "about": "The step's name."},
+          {"name": "command", "kind": "ref", "ref": "command", "about": "The command that does the step."},
+          {"name": "mark", "kind": "word", "words": ["mechanical", "judgment"], "about": "Whether the step can be judged by a command or needs judgment."},
+          {"name": "time_limit_seconds", "kind": "number", "above": 0, "about": "The most time the step may take."},
+          {"name": "by", "kind": "word", "words": ["executor", "other"], "about": "Who does the step. other: a step the executor cannot run, such as one that needs the real host, declared as someone else's; the round never runs it."},
+          {"name": "note", "kind": "text", "blank_ok": true, "about": "A note; it may be empty, and may not be when by is other."}
+        ],
+        "rules": [
+          {"when": {"field": "by", "is": "other"}, "require_not_blank": "note"}
+        ]
+      }
+    },
+    {
+      "name": "cases",
+      "kind": "list",
+      "about": "The cases the work must meet.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "name", "kind": "text", "about": "The case's name."},
+          {"name": "given", "kind": "text", "about": "The starting state."},
+          {"name": "when", "kind": "text", "about": "What happens."},
+          {"name": "then", "kind": "text", "about": "What should follow."},
+          {"name": "test", "kind": "text", "about": "The test that pins it."}
+        ]
+      }
+    },
+    {
+      "name": "checks",
+      "kind": "list",
+      "about": "Commands that must pass after the steps.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "name", "kind": "text", "about": "The check's name."},
+          {"name": "command", "kind": "ref", "ref": "command", "about": "The command that runs the check."}
+        ]
+      }
+    },
+    {
+      "name": "outside",
+      "kind": "list",
+      "about": "What the work calls outside the place.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "what", "kind": "text", "about": "What is called."},
+          {"name": "repository", "kind": "text", "nullable": true, "about": "The repository it lives in, or null when none is named."}
+        ]
+      }
+    },
+    {
+      "name": "inherits_checks_from",
+      "kind": "list",
+      "about": "Items whose mechanical checks this item inherits by reference.",
+      "items": {"kind": "ref", "ref": "id"}
+    },
+    {"name": "additional_context", "kind": "text", "blank_ok": true, "about": "Facts a person adds; may be empty."}
+  ]
+}

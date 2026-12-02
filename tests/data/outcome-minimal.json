@@ -1,0 +1,84 @@
+{
+  "schema": "outcome/0",
+  "item": {
+    "schema": "item/0",
+    "id": "minimal",
+    "request": "request-1",
+    "sequence": 1,
+    "parent": null,
+    "ask": "Print a greeting.",
+    "place": {
+      "fixture": "fixture",
+      "support": null,
+      "base_commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "starting_facts": [],
+    "steps": [
+      {
+        "name": "greet",
+        "command": [
+          "/usr/bin/echo",
+          "hello"
+        ],
+        "mark": "mechanical",
+        "time_limit_seconds": 60,
+        "by": "executor",
+        "note": ""
+      }
+    ],
+    "cases": [],
+    "checks": [],
+    "outside": [],
+    "inherits_checks_from": [],
+    "additional_context": ""
+  },
+  "item_sha256": "551b9382875753e15d834b3ccbf02a8ff255d6f2d4d7007e4156c1c267e95148",
+  "attempt": {
+    "folder": "attempts/1",
+    "started": "2026-01-02T03:04:05Z",
+    "ended": "2026-01-02T03:04:35Z",
+    "round_commit": "1123456789abcdef0123456789abcdef01234567",
+    "shuttle_commit": "2123456789abcdef0123456789abcdef01234567"
+  },
+  "ending": "ran_all_steps",
+  "observed": {
+    "check": {
+      "answer": "ready",
+      "reasons": []
+    },
+    "runs": [
+      {
+        "name": "greet",
+        "role": "step",
+        "mark": "mechanical",
+        "request_id": "run-1",
+        "request_record": {
+          "path": "records/run-1.request.json",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "outcome_record": {
+          "path": "records/run-1.outcome.json",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "shuttle_ending": "finished",
+        "exit_code": 0,
+        "executor_seconds": 0.5,
+        "whole_seconds": 1.5,
+        "fingerprint_before": "3123456789abcdef0123456789abcdef01234567",
+        "fingerprint_after": "3123456789abcdef0123456789abcdef01234567",
+        "files_written": []
+      }
+    ],
+    "not_run": [],
+    "between_runs": [],
+    "shuttle_fields": {
+      "set": [],
+      "read": []
+    }
+  },
+  "judged": {
+    "by": "none",
+    "result": null,
+    "reasons": []
+  }
+}

@@ -1,0 +1,156 @@
+{
+  "schema_version": 0,
+  "about": "An outcome: what one run of one item observed, kept apart from what the judge claimed. One JSON object. Every field is required and no other field is allowed. A list may be empty. A text is not blank unless it says it may be.",
+  "defs": {
+    "hex40": {
+      "kind": "pattern",
+      "pattern": "[0-9a-f]{40}",
+      "expects": "40 lower-case hex characters",
+      "about": "A commit id."
+    },
+    "hex64": {
+      "kind": "pattern",
+      "pattern": "[0-9a-f]{64}",
+      "expects": "64 lower-case hex characters",
+      "about": "A sha256."
+    },
+    "utc_time": {
+      "kind": "pattern",
+      "pattern": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z",
+      "expects": "a UTC ISO 8601 time such as 2026-01-02T03:04:05Z",
+      "about": "A time in UTC."
+    },
+    "record": {
+      "kind": "object",
+      "about": "A record the run left, by path and sha256.",
+      "fields": [
+        {"name": "path", "kind": "text", "about": "Where the record is."},
+        {"name": "sha256", "kind": "ref", "ref": "hex64", "about": "Its sha256."}
+      ]
+    },
+    "text_list": {
+      "kind": "list",
+      "items": {"kind": "text"},
+      "about": "A list of text."
+    }
+  },
+  "fields": [
+    {"name": "schema", "kind": "const", "value": "outcome/0", "about": "The shape and its version."},
+    {"name": "item", "kind": "json_object", "about": "The whole item, as a JSON object."},
+    {"name": "item_sha256", "kind": "ref", "ref": "hex64", "about": "The sha256 of the item file's bytes."},
+    {
+      "name": "attempt",
+      "kind": "object",
+      "about": "This attempt.",
+      "fields": [
+        {"name": "folder", "kind": "text", "about": "The attempt's own output folder."},
+        {"name": "started", "kind": "ref", "ref": "utc_time", "about": "When it started."},
+        {"name": "ended", "kind": "ref", "ref": "utc_time", "about": "When it ended."},
+        {"name": "round_commit", "kind": "ref", "ref": "hex40", "about": "The round's commit."},
+        {"name": "shuttle_commit", "kind": "ref", "ref": "hex40", "about": "The commit Shuttle ran from."}
+      ]
+    },
+    {
+      "name": "ending",
+      "kind": "word",
+      "words": ["ran_all_steps", "stopped_at_step", "refused_by_check", "shuttle_failed"],
+      "about": "How the attempt ended."
+    },
+    {
+      "name": "observed",
+      "kind": "object",
+      "about": "What was observed.",
+      "fields": [
+        {
+          "name": "check",
+          "kind": "object",
+          "about": "The readiness check's answer.",
+          "fields": [
+            {"name": "answer", "kind": "word", "words": ["ready", "refused"], "about": "ready or refused."},
+            {
+              "name": "reasons",
+              "kind": "list",
+              "about": "Why, one entry per reason.",
+              "items": {
+                "kind": "object",
+                "fields": [
+                  {"name": "code", "kind": "text", "about": "A short code for the reason."},
+                  {"name": "detail", "kind": "text", "about": "The reason, with the command that shows it."}
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "runs",
+          "kind": "list",
+          "about": "One entry per Shuttle run: each step, then each check.",
+          "items": {
+            "kind": "object",
+            "fields": [
+              {"name": "name", "kind": "text", "about": "The step's or check's name."},
+              {"name": "role", "kind": "word", "words": ["step", "check"], "about": "step or check."},
+              {"name": "mark", "kind": "word", "words": ["mechanical", "judgment"], "about": "The item's mark for it."},
+              {"name": "request_id", "kind": "text", "about": "Shuttle's request id."},
+              {"name": "request_record", "kind": "ref", "ref": "record", "about": "Shuttle's request record."},
+              {"name": "outcome_record", "kind": "ref", "ref": "record", "about": "Shuttle's outcome record."},
+              {"name": "shuttle_ending", "kind": "text", "about": "How Shuttle says the run ended."},
+              {"name": "exit_code", "kind": "integer", "nullable": true, "about": "The exit code, or null."},
+              {"name": "executor_seconds", "kind": "number", "at_least": 0, "nullable": true, "about": "The executor's time, or null."},
+              {"name": "whole_seconds", "kind": "number", "at_least": 0, "nullable": true, "about": "The whole run's time, or null."},
+              {"name": "fingerprint_before", "kind": "text", "about": "The place's fingerprint when the run opened."},
+              {"name": "fingerprint_after", "kind": "text", "about": "The place's fingerprint when the run closed."},
+              {"name": "files_written", "kind": "ref", "ref": "text_list", "about": "Files the run wrote."}
+            ]
+          }
+        },
+        {
+          "name": "not_run",
+          "kind": "list",
+          "about": "The item's steps with by other, copied as declared.",
+          "items": {
+            "kind": "object",
+            "fields": [
+              {"name": "name", "kind": "text", "about": "The step's name."},
+              {"name": "by", "kind": "word", "words": ["other"], "about": "Always other."},
+              {"name": "note", "kind": "text", "about": "The step's note."}
+            ]
+          }
+        },
+        {
+          "name": "between_runs",
+          "kind": "list",
+          "about": "What changed between one run and the next.",
+          "items": {
+            "kind": "object",
+            "fields": [
+              {"name": "after", "kind": "text", "about": "The run before."},
+              {"name": "before", "kind": "text", "about": "The run after."},
+              {"name": "same", "kind": "bool", "about": "Whether the closing commit of the first is the opening commit of the second."},
+              {"name": "files", "kind": "ref", "ref": "text_list", "about": "Files that differ."}
+            ]
+          }
+        },
+        {
+          "name": "shuttle_fields",
+          "kind": "object",
+          "about": "Which Shuttle fields the round touched.",
+          "fields": [
+            {"name": "set", "kind": "ref", "ref": "text_list", "about": "The input-document fields the round set."},
+            {"name": "read", "kind": "ref", "ref": "text_list", "about": "The receipt fields it read."}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "judged",
+      "kind": "object",
+      "about": "What the judge claimed; none in the first slice.",
+      "fields": [
+        {"name": "by", "kind": "text", "about": "Who judged; none when no one did."},
+        {"name": "result", "kind": "word", "nullable": true, "words": ["pass", "fix", "reshape", "assumed", "no_verdict"], "about": "The result, or null."},
+        {"name": "reasons", "kind": "ref", "ref": "text_list", "about": "The judge's reasons."}
+      ]
+    }
+  ]
+}
