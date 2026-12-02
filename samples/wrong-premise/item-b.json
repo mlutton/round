@@ -1,0 +1,74 @@
+{
+  "schema": "item/0",
+  "id": "depot-route-b",
+  "request": "depot-routing",
+  "sequence": 2,
+  "parent": {
+    "item": "depot-route-a",
+    "link": "reshape",
+    "reason": "Use the pinned template as the sole authority. The builder edits routing code without needing to write Git metadata or call a depot registry."
+  },
+  "ask": "Route empty and explicit north zones according to the included routing template.",
+  "place": {
+    "fixture": "place",
+    "support": "support",
+    "base_commit": "99fea26a279ed1dba4ed60945a4614e9af308ca8"
+  },
+  "starting_facts": [
+    {
+      "name": "the pinned routing template is present",
+      "command": [
+        "/usr/bin/test",
+        "-f",
+        "routing-template.txt"
+      ],
+      "expect": {
+        "exit_code": 0,
+        "stdout": null
+      }
+    }
+  ],
+  "steps": [
+    {
+      "name": "build",
+      "command": [
+        "/usr/bin/python3",
+        "{support}/apply.py"
+      ],
+      "mark": "judgment",
+      "time_limit_seconds": 60,
+      "by": "executor",
+      "note": ""
+    }
+  ],
+  "cases": [
+    {
+      "name": "default depot",
+      "given": "The zone is empty.",
+      "when": "The caller asks for a depot.",
+      "then": "The route is central.",
+      "test": "test_route.RouteCases.test_default"
+    },
+    {
+      "name": "explicit north",
+      "given": "The zone is north.",
+      "when": "The caller asks for a depot.",
+      "then": "The route is north.",
+      "test": "test_route.RouteCases.test_explicit"
+    }
+  ],
+  "checks": [
+    {
+      "name": "run the tests",
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest"
+      ]
+    }
+  ],
+  "outside": [],
+  "inherits_checks_from": [],
+  "additional_context": ""
+}

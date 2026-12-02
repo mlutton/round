@@ -1,0 +1,2 @@
+An empty zone selects the central depot.
+An explicit north zone selects the north depot.

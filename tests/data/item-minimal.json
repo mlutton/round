@@ -1,0 +1,29 @@
+{
+  "schema": "item/0",
+  "id": "minimal",
+  "request": "request-1",
+  "sequence": 1,
+  "parent": null,
+  "ask": "Print a greeting.",
+  "place": {
+    "fixture": "fixture",
+    "support": null,
+    "base_commit": "0123456789abcdef0123456789abcdef01234567"
+  },
+  "starting_facts": [],
+  "steps": [
+    {
+      "name": "greet",
+      "command": ["/usr/bin/echo", "hello"],
+      "mark": "mechanical",
+      "time_limit_seconds": 60,
+      "by": "executor",
+      "note": ""
+    }
+  ],
+  "cases": [],
+  "checks": [],
+  "outside": [],
+  "inherits_checks_from": [],
+  "additional_context": ""
+}
