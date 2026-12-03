@@ -8,7 +8,7 @@
   "place": {
     "fixture": "place",
     "support": "support",
-    "base_commit": "ca6b4cb807a722f273224ba14fdfd269852c4629"
+    "base_commit": "c9ef2bb06b9b4f7609d9fa73535cba7f6e8c033f"
   },
   "starting_facts": [
     {

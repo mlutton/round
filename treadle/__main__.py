@@ -1,14 +1,14 @@
-"""The round command line."""
+"""The Treadle command line."""
 
 import subprocess
 import sys
 from pathlib import Path
 
-from round import place, schema
+from treadle import place, schema
 
 USAGE = (
-    "usage: python3 -m round validate item|outcome <file>\n"
-    "       python3 -m round place <item file> <folder>"
+    "usage: python3 -m treadle validate item|outcome <file>\n"
+    "       python3 -m treadle place <item file> <folder>"
 )
 
 

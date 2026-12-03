@@ -37,7 +37,7 @@
     "folder": "attempts/1",
     "started": "2026-01-02T03:04:05Z",
     "ended": "2026-01-02T03:04:35Z",
-    "round_commit": "1123456789abcdef0123456789abcdef01234567",
+    "treadle_commit": "1123456789abcdef0123456789abcdef01234567",
     "shuttle_commit": "2123456789abcdef0123456789abcdef01234567"
   },
   "ending": "ran_all_steps",

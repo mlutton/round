@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from round import schema
+from treadle import schema
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "tests" / "data"
@@ -191,7 +191,7 @@ class OutcomeRejected(unittest.TestCase):
     def test_nested_fields_missing(self):
         paths = [
             ["attempt", "folder"], ["attempt", "started"], ["attempt", "ended"],
-            ["attempt", "round_commit"], ["attempt", "shuttle_commit"],
+            ["attempt", "treadle_commit"], ["attempt", "shuttle_commit"],
             ["observed", "check"], ["observed", "runs"], ["observed", "not_run"],
             ["observed", "between_runs"], ["observed", "shuttle_fields"],
             ["observed", "check", "answer"], ["observed", "check", "reasons"],
@@ -211,7 +211,7 @@ class OutcomeRejected(unittest.TestCase):
             ("item_sha256 short", ["item_sha256"], "abc"),
             ("started not UTC", ["attempt", "started"], "2026-01-02T03:04:05+01:00"),
             ("started no time", ["attempt", "started"], "2026-01-02"),
-            ("round_commit short", ["attempt", "round_commit"], "abc"),
+            ("treadle_commit short", ["attempt", "treadle_commit"], "abc"),
             ("shuttle_commit upper", ["attempt", "shuttle_commit"], "A" * 40),
             ("ending", ["ending"], "done"),
             ("answer", ["observed", "check", "answer"], "maybe"),
@@ -279,7 +279,7 @@ class ReadingDocuments(unittest.TestCase):
 class Command(unittest.TestCase):
     def run_cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, "-m", "round", *args],
+            [sys.executable, "-m", "treadle", *args],
             cwd=ROOT, capture_output=True, text=True, timeout=60,
         )
 

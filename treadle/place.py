@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from round import schema
+from treadle import schema
 
 
 def make_place(item_file: Path, folder: Path) -> str:
@@ -32,11 +32,11 @@ def make_place(item_file: Path, folder: Path) -> str:
         GIT_CONFIG_GLOBAL=os.devnull,
         GIT_CONFIG_NOSYSTEM="1",
         GIT_ATTR_NOSYSTEM="1",
-        GIT_AUTHOR_NAME="round",
-        GIT_AUTHOR_EMAIL="round@invalid",
+        GIT_AUTHOR_NAME="treadle",
+        GIT_AUTHOR_EMAIL="treadle@invalid",
         GIT_AUTHOR_DATE="2000-01-01T00:00:00Z",
-        GIT_COMMITTER_NAME="round",
-        GIT_COMMITTER_EMAIL="round@invalid",
+        GIT_COMMITTER_NAME="treadle",
+        GIT_COMMITTER_EMAIL="treadle@invalid",
         GIT_COMMITTER_DATE="2000-01-01T00:00:00Z",
     )
 
