@@ -88,7 +88,7 @@
           {"name": "command", "kind": "ref", "ref": "command", "about": "The command that does the step."},
           {"name": "mark", "kind": "word", "words": ["mechanical", "judgment"], "about": "Whether the step can be judged by a command or needs judgment."},
           {"name": "time_limit_seconds", "kind": "number", "above": 0, "about": "The most time the step may take."},
-          {"name": "by", "kind": "word", "words": ["executor", "other"], "about": "Who does the step. other: a step the executor cannot run, such as one that needs the real host, declared as someone else's; the round never runs it."},
+          {"name": "by", "kind": "word", "words": ["executor", "other"], "about": "Who does the step. other: a step the executor cannot run, such as one that needs the real host, declared as someone else's; Treadle never runs it."},
           {"name": "note", "kind": "text", "blank_ok": true, "about": "A note; it may be empty, and may not be when by is other."}
         ],
         "rules": [

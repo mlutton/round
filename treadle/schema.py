@@ -1,6 +1,6 @@
 """The one parser: read a shape held as data and judge a document against it.
 
-A shape is a JSON file under `round/data/`. This module holds no copy of any shape, so a second
+A shape is a JSON file under `treadle/data/`. This module holds no copy of any shape, so a second
 program that reads the same file judges the same way. Judging looks at the form of a document
 and never at what it means: it does not rewrite, complete or tidy anything.
 

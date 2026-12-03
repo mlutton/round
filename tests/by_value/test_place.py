@@ -25,7 +25,7 @@ class PlaceTests(unittest.TestCase):
 
             # Environment overrides from a caller must not change the base commit.
             env = dict(os.environ, GIT_DIR=str(root / "unrelated.git"), GIT_AUTHOR_NAME="caller")
-            args = [sys.executable, "-m", "round", "place", str(item_file)]
+            args = [sys.executable, "-m", "treadle", "place", str(item_file)]
             first, second = root / "first", root / "second"
             results = [
                 subprocess.run(

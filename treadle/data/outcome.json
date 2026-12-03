@@ -46,7 +46,7 @@
         {"name": "folder", "kind": "text", "about": "The attempt's own output folder."},
         {"name": "started", "kind": "ref", "ref": "utc_time", "about": "When it started."},
         {"name": "ended", "kind": "ref", "ref": "utc_time", "about": "When it ended."},
-        {"name": "round_commit", "kind": "ref", "ref": "hex40", "about": "The round's commit."},
+        {"name": "treadle_commit", "kind": "ref", "ref": "hex40", "about": "Treadle's commit."},
         {"name": "shuttle_commit", "kind": "ref", "ref": "hex40", "about": "The commit Shuttle ran from."}
       ]
     },
@@ -134,9 +134,9 @@
         {
           "name": "shuttle_fields",
           "kind": "object",
-          "about": "Which Shuttle fields the round touched.",
+          "about": "Which Shuttle fields Treadle touched.",
           "fields": [
-            {"name": "set", "kind": "ref", "ref": "text_list", "about": "The input-document fields the round set."},
+            {"name": "set", "kind": "ref", "ref": "text_list", "about": "The input-document fields Treadle set."},
             {"name": "read", "kind": "ref", "ref": "text_list", "about": "The receipt fields it read."}
           ]
         }
