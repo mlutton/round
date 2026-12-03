@@ -1,5 +1,10 @@
+import contextlib
 import importlib.util
+import io
+import os
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -41,6 +46,60 @@ class BuildDocumentsTests(unittest.TestCase):
         self.assertEqual(fact["reach"], {"visible": [support]})
         self.assertEqual(step["executor"]["settings"]["arguments"], [f"{support}/apply.py"])
 
+    def test_whole_documents_for_a_sample(self):
+        entries = self.build("samples/clean/item.json")
+        support = str((ROOT / "samples/clean/support").resolve())
+
+        def expected(request_id, limit, arguments, changes, program="/usr/bin/python3"):
+            return {
+                "format_version": 1,
+                "request_id": request_id,
+                "records_location": "/r",
+                "thread": "capacity-mode",
+                "round": 1,
+                "kind": "plain",
+                "time_limit_seconds": limit,
+                "place": "/p",
+                "executor": {
+                    "name": "command",
+                    "settings": {"command": program, "arguments": arguments},
+                },
+                "changes_to_place": changes,
+                "reach": {"visible": [support]},
+            }
+
+        by_name = {e["name"]: e["document"] for e in entries}
+        self.assertEqual(
+            by_name["fact-1"],
+            expected(
+                "controller-mode-fact-1",
+                60,
+                ["-B", "-m", "unittest", "test_capacity.CapacityTests"],
+                "not",
+            ),
+        )
+        self.assertEqual(
+            by_name["step-1"],
+            expected("controller-mode-step-1", 60, [f"{support}/apply.py"], "allowed"),
+        )
+        self.assertEqual(
+            by_name["check-1"],
+            expected("controller-mode-check-1", 120, ["-B", "-m", "unittest"], "allowed"),
+        )
+
+    def test_controls_differ_from_the_base_in_one_way(self):
+        entries = self.build("samples/clean/item.json")
+        base = entries[0]["document"]
+        controls = {c["name"]: c["document"] for c in check_documents.build_controls(entries)}
+        self.assertEqual(
+            set(controls), {"control-unknown-field", "control-no-place"}
+        )
+        self.assertEqual(controls["control-unknown-field"], dict(base, vendor="none"))
+        self.assertEqual(
+            controls["control-no-place"],
+            {name: value for name, value in base.items() if name != "place"},
+        )
+
     def test_no_reach_without_support(self):
         item = {
             "id": "x",
@@ -66,6 +125,63 @@ class ParseTests(unittest.TestCase):
         self.assertFalse(answer["accepted"])
         self.assertEqual(answer["reason"], "place_missing")
         self.assertEqual(answer["text"], "why")
+
+
+class CouldNotRunTests(unittest.TestCase):
+    def test_output_with_no_answer_line_is_not_a_refusal(self):
+        answer = check_documents.parse_check_output("/usr/bin/python3: No module named shuttle\n")
+        self.assertFalse(answer["ran"])
+        self.assertFalse(answer["accepted"])
+
+    def test_answer_lines_count_as_ran(self):
+        self.assertTrue(check_documents.parse_check_output("check: no refusal found\n")["ran"])
+        self.assertTrue(check_documents.parse_check_output("check: refused: x\n")["ran"])
+
+    def test_run_check_in_a_folder_with_no_shuttle(self):
+        with tempfile.TemporaryDirectory() as folder:
+            document = Path(folder) / "d.json"
+            document.write_text("{}")
+            answer = check_documents.run_check(Path(folder), document)
+        self.assertIn("No module named shuttle", answer["could_not_run"])
+        self.assertFalse(answer["accepted"])
+        self.assertIsNone(answer["reason"])
+
+    def run_main(self, shuttle_folder, out):
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"SHUTTLE_CHECKOUT": str(shuttle_folder)}):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = check_documents.main(["check_documents.py", str(out)])
+        return code, err.getvalue()
+
+    def test_folder_without_a_shuttle_package_exits_2_before_building(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "out"
+            code, message = self.run_main(folder, out)
+            self.assertEqual(code, 2)
+            self.assertIn("no Shuttle package", message)
+            self.assertFalse(out.exists())
+
+    def test_a_run_where_checks_could_not_run_exits_1_and_says_so(self):
+        with tempfile.TemporaryDirectory() as folder:
+            package = Path(folder) / "fake" / "shuttle"
+            package.mkdir(parents=True)
+            (package / "__main__.py").write_text("")
+            out = Path(folder) / "out"
+            stand_in = {
+                "accepted": False,
+                "reason": None,
+                "text": None,
+                "output": "boom",
+                "exit_code": 1,
+                "could_not_run": "boom",
+            }
+            with mock.patch.object(check_documents, "run_check", return_value=stand_in):
+                code, _ = self.run_main(package.parent, out)
+            self.assertEqual(code, 1)
+            results = (out / "results.md").read_text()
+            self.assertTrue(results.startswith(check_documents.NOT_A_RESULT))
+            self.assertIn("check could not run: boom", results)
+            self.assertNotIn("refused: None", results)
 
 
 if __name__ == "__main__":

@@ -10,9 +10,12 @@ would and starts no executor, writes no record and claims no request id.
 
 ## Run it
 
-You need a Shuttle checkout (or an export of one) and its requirements (Python
-3.12 or later, systemd user scopes, bubblewrap). Name it in an environment
-variable; no path to Shuttle is written in this repository.
+You need a Shuttle checkout (or an export of one) and Python 3.12 or later,
+which Shuttle's README names as its minimum. That README says Shuttle's boundary
+(the run form) needs `systemd-run`, `systemctl` and `bwrap` on the machine; it
+does not say whether the check form needs them. This experiment was run on a
+machine that has both and did not test without them. Name the checkout in an
+environment variable; no path to Shuttle is written in this repository.
 
 ```
 SHUTTLE_CHECKOUT=<folder holding Shuttle> \
@@ -25,6 +28,12 @@ them to `<output folder>/documents/`, runs `python3 -m shuttle check` on each,
 prints the table below and writes it to `results.md` and, with Shuttle's full
 output, `results.json` in the output folder. A step whose `by` is `other` is
 not handed to Shuttle, so it gets no document.
+
+If the folder named holds no Shuttle package, the script exits 2 before
+building anything. If a check prints no recognisable answer line, that row reads
+`check could not run: <first line of what was printed>`, never a refusal; the
+script then exits 1 and the results file starts with a line saying it is not a
+result.
 
 `tests/by_value/test_shuttle_documents_experiment.py` pins the document
 building and the reading of the answer; it does not need Shuttle.

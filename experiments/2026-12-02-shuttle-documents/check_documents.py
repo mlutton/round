@@ -4,6 +4,8 @@ Usage: SHUTTLE_CHECKOUT=<folder holding a Shuttle checkout> \
     python3 experiments/2026-12-02-shuttle-documents/check_documents.py <output folder>
 
 The output folder must not exist. Nothing is run: Shuttle's check form starts no executor.
+Exit 2: wrong arguments or no Shuttle package in the folder named. Exit 1: some check could
+not run (the table is then headed as not a result).
 """
 
 import json
@@ -108,11 +110,14 @@ def build_controls(entries: list[dict]) -> list[dict]:
 def parse_check_output(text: str) -> dict:
     """Read the answer from the check form's output."""
     answer = {"accepted": False, "reason": None, "text": None, "output": text.strip()}
+    answer["ran"] = False
     for line in text.splitlines():
         if line.startswith("check: no refusal found"):
             answer["accepted"] = True
+            answer["ran"] = True
         elif line.startswith("check: refused: "):
             answer["reason"] = line[len("check: refused: ") :].strip()
+            answer["ran"] = True
         elif line.startswith("{"):
             try:
                 record = json.loads(line)
@@ -155,6 +160,9 @@ def run_check(shuttle: Path, document_file: Path) -> dict:
     )
     answer = parse_check_output(done.stdout)
     answer["exit_code"] = done.returncode
+    if not answer["ran"]:
+        first = answer["output"].splitlines()[0] if answer["output"] else "no output"
+        answer["could_not_run"] = first
     return answer
 
 
@@ -164,12 +172,24 @@ def table(rows: list[dict]) -> str:
         answer = row["answer"]
         if answer == "not handed to Shuttle":
             text = answer
+        elif row.get("could_not_run") is not None:
+            text = f"check could not run: {row['could_not_run']}"
         elif row["accepted"]:
             text = "accepted"
         else:
             text = f"refused: {row['reason']} ({row['text']})"
         lines.append(f"| {row['sample']} | {row['document']} | {text} |")
     return "\n".join(lines)
+
+
+NOT_A_RESULT = (
+    "NOT A RESULT: at least one check could not run, so this table says nothing "
+    "about what Shuttle accepts."
+)
+
+
+def holds_shuttle(folder: Path) -> bool:
+    return (folder / "shuttle" / "__main__.py").is_file()
 
 
 def main(argv: list[str]) -> int:
@@ -181,6 +201,9 @@ def main(argv: list[str]) -> int:
         print("SHUTTLE_CHECKOUT must name a folder holding a Shuttle checkout", file=sys.stderr)
         return 2
     shuttle = Path(shuttle_name).resolve()
+    if not holds_shuttle(shuttle):
+        print(f"SHUTTLE_CHECKOUT names a folder with no Shuttle package: {shuttle}", file=sys.stderr)
+        return 2
     out = Path(argv[1]).resolve()
     if os.path.lexists(out):
         print(f"output folder already exists: {out}", file=sys.stderr)
@@ -211,6 +234,7 @@ def main(argv: list[str]) -> int:
                 answer = run_check(shuttle, document_file)
                 row.update(
                     answer="checked",
+                    could_not_run=answer.get("could_not_run"),
                     accepted=answer["accepted"],
                     reason=answer["reason"],
                     text=answer["text"],
@@ -220,9 +244,15 @@ def main(argv: list[str]) -> int:
             rows.append(row)
 
     (out / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
+    failed = [row for row in rows if row.get("could_not_run") is not None]
     markdown = table(rows) + "\n"
+    if failed:
+        markdown = NOT_A_RESULT + "\n\n" + markdown
     (out / "results.md").write_text(markdown)
     print(markdown, end="")
+    if failed:
+        print(f"{len(failed)} check(s) could not run", file=sys.stderr)
+        return 1
     return 0
 
 
