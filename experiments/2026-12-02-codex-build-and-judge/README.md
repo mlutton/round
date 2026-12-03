@@ -204,8 +204,9 @@ replaced.
    messages). The build run's three setup readiness checks all read `passed`.
    The judge run changed nothing in a place where changes were not allowed
    (`changed_nothing` true, counts 0, same commit before and after). Nothing in
-   either record shows a vendor limit (`vendor_limit_reached` is false in the
-   records; withheld in `results.json`) or a commit made by the tool (`tool_made_own_commits` false).
+   either record shows a commit made by the tool (`tool_made_own_commits` false).
+   The vendor limit and quota fields are withheld in `results.json`, and no value
+   for any of them is stated here.
 
 ## What it does not show
 
