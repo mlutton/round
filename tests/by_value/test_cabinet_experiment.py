@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import io
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,6 +26,7 @@ class CabinetCase(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.cabinet = Path(self.folder.name).resolve() / "cabinet"
+        self.shuttle = Path(self.folder.name).resolve() / "shuttle"
         for relative, text in (
             ("roles/builder/a.md", "alpha\n"),
             ("roles/builder/b.md", "bravo bravo\n"),
@@ -35,10 +37,12 @@ class CabinetCase(unittest.TestCase):
             path.write_text(text)
 
     def variants(self):
-        found = check_cabinet.build_variants(
-            self.cabinet, Path("/p"), Path("/r"), Path("/s")
+        return {v["name"]: v for v in self.variant_list()}
+
+    def variant_list(self):
+        return check_cabinet.build_variants(
+            self.cabinet, Path("/p"), Path("/r"), Path("/s"), self.shuttle
         )
-        return {v["name"]: v for v in found}
 
     def ref(self, name, relative, text):
         return {
@@ -113,10 +117,15 @@ class DocumentTests(CabinetCase):
         )
         self.assertNotIn("references", found["b-reach-both-folders"]["document"])
 
-    def test_a_relative_path_reference(self):
-        references = self.variants()["a-relative-path"]["document"]["references"]
-        self.assertEqual(references[0]["path"], "cabinet/roles/builder/a.md")
-        self.assertEqual(references[0]["hash"], sha(b"alpha\n"))
+    def test_relative_path_references(self):
+        found = self.variants()
+        not_there = found["a-relative-path-not-from-shuttle-folder"]["document"]["references"]
+        self.assertEqual(not_there[0]["path"], "cabinet/roles/builder/a.md")
+        self.assertEqual(not_there[0]["hash"], sha(b"alpha\n"))
+        there = found["a-relative-path-from-shuttle-folder"]["document"]["references"]
+        self.assertEqual(there[0]["path"], "../cabinet/roles/builder/a.md")
+        self.assertEqual(there[0]["hash"], sha(b"alpha\n"))
+        self.assertEqual(there[0]["size"], 6)
 
     def test_a_folder_as_a_reference(self):
         references = self.variants()["c-folder-as-reference"]["document"]["references"]
@@ -180,12 +189,139 @@ class DocumentTests(CabinetCase):
         self.assertEqual(found["g-same-reference-twice"]["document"]["references"], [a, a])
 
     def test_variant_names_are_unique_and_every_group_is_there(self):
-        found = check_cabinet.build_variants(self.cabinet, Path("/p"), Path("/r"), Path("/s"))
+        found = self.variant_list()
         names = [v["name"] for v in found]
         self.assertEqual(len(names), len(set(names)))
-        self.assertEqual({v["group"] for v in found}, set("abcdefg"))
+        self.assertEqual({v["group"] for v in found}, set("abcdefgh"))
         ids = [v["document"]["request_id"] for v in found]
         self.assertEqual(len(ids), len(set(ids)))
+
+
+class WholeTableTests(CabinetCase):
+    """Every variant's whole document, label and place in the table, written out here by hand
+    and not built with the script's own helpers."""
+
+    def expected(self):
+        c = self.cabinet
+        text = "Read the files you were given, then end with a short report."
+
+        def base(name):
+            return {
+                "format_version": 1,
+                "request_id": f"cabinet-{name}",
+                "records_location": "/r",
+                "thread": "cabinet",
+                "round": 1,
+                "kind": "plain",
+                "time_limit_seconds": 60,
+                "place": "/p",
+                "executor": {
+                    "name": "command",
+                    "settings": {"command": "/usr/bin/python3", "arguments": ["-B", "-c", "pass"]},
+                },
+                "changes_to_place": "not",
+            }
+
+        def ref(name, relative, body, path=None):
+            return {
+                "name": name,
+                "path": path or str(c / relative),
+                "hash": sha(body.encode()),
+                "size": len(body.encode()),
+                "hash_source": "computed by the experiment script",
+            }
+
+        a = ("builder-a.md", "roles/builder/a.md", "alpha\n")
+        b = ("builder-b.md", "roles/builder/b.md", "bravo bravo\n")
+        e = ("example-c.md", "models/example/c.md", "charlie\n")
+        refs = [ref(*a), ref(*b), ref(*e)]
+        slash = [ref(rel, rel, body) for _, rel, body in (a, b, e)]
+        role_a = ref("role", "roles/builder/a.md", "alpha\n")
+        role_b = ref("role", "roles/builder/b.md", "bravo bravo\n")
+        ihash = sha(text.encode())
+        roles = str(c / "roles/builder")
+        models = str(c / "models/example")
+        statement = {"build": "/s/build.statement", "judge": "/s/judge.statement"}
+
+        def gate(name, command):
+            return {"name": name, "command": command, "arguments": [], "limit_seconds": 10}
+
+        table = [
+            ("a-all-files", "a", "variant", {"references": refs}),
+            ("a-all-files-reversed", "a", "variant", {"references": refs[::-1]}),
+            ("a-slash-names", "a", "variant", {"references": slash}),
+            ("a-no-hash-source", "a", "variant", {"references": [
+                {k: v for k, v in refs[0].items() if k != "hash_source"}]}),
+            ("a-relative-path-not-from-shuttle-folder", "a", "variant", {"references": [
+                ref(*a, path="cabinet/roles/builder/a.md")]}),
+            ("a-relative-path-from-shuttle-folder", "a", "variant", {"references": [
+                ref(*a, path="../cabinet/roles/builder/a.md")]}),
+            ("a-missing-file", "a", "variant", {"references": [
+                ref(*a, path=str(c / "roles/builder/nothing.md"))]}),
+            ("b-reach-both-folders", "b", "variant", {"reach": {"visible": [roles, models]}}),
+            ("b-reach-cabinet-root", "b", "variant", {"reach": {"visible": [str(c)]}}),
+            ("b-reach-relative", "b", "variant", {"reach": {"visible": ["cabinet/roles/builder"]}}),
+            ("b-reach-missing", "b", "variant", {"reach": {"visible": [str(c / "roles/nobody")]}}),
+            ("b-reach-a-file", "b", "variant", {"reach": {"visible": [str(c / "roles/builder/a.md")]}}),
+            ("b-reach-with-hash", "b", "variant", {"reach": {"visible": [roles], "hash": "0" * 64}}),
+            ("c-folder-as-reference", "c", "variant", {"references": [{
+                "name": "builder", "path": roles, "hash": sha(b""), "size": 0,
+                "hash_source": "computed by the experiment script"}]}),
+            ("c-files-instead", "c", "change", {"references": refs}),
+            ("d-wrong-hash", "d", "control", {"references": [dict(refs[0], hash=sha(b"not this file"))]}),
+            ("d-wrong-size", "d", "control", {"references": [dict(refs[0], size=7)]}),
+            ("e-folder-field", "e", "control", {"cabinet": {
+                "role": "roles/builder", "role_hash": sha(b"folder")}}),
+            ("e-folder-in-reference", "e", "control", {"references": [dict(refs[0], folder=True)]}),
+            ("e-top-level-hash", "e", "control", {"cabinet_hash": sha(b"folder")}),
+            ("f-plain", "f", "variant", {
+                "instruction": text, "instruction_hash": ihash, "kind": "plain", "references": refs}),
+            ("f-build", "f", "variant", {
+                "instruction": text, "instruction_hash": ihash, "kind": "build",
+                "references": refs, "statement_location": statement["build"]}),
+            ("f-judge", "f", "variant", {
+                "instruction": text, "instruction_hash": ihash, "kind": "judge",
+                "references": refs, "statement_location": statement["judge"]}),
+            ("f-build-no-statement-location", "f", "variant", {
+                "instruction": text, "instruction_hash": ihash, "kind": "build", "references": refs}),
+            ("f-plain-statement-location", "f", "variant", {
+                "instruction": text, "instruction_hash": ihash, "references": refs,
+                "statement_location": "/s/x.statement"}),
+            ("f-instruction-no-hash", "f", "variant", {"instruction": text, "references": refs}),
+            ("f-instruction-wrong-hash", "f", "control", {
+                "instruction": text, "instruction_hash": sha(b"other"), "references": refs}),
+            ("f-no-instruction", "f", "variant", {"references": refs}),
+            ("f-build-no-instruction", "f", "variant", {
+                "kind": "build", "references": refs, "statement_location": statement["build"]}),
+            ("f-judge-no-instruction", "f", "variant", {
+                "kind": "judge", "references": refs, "statement_location": statement["judge"]}),
+            ("g-same-file-two-names", "g", "variant", {"references": [
+                dict(role_a, name="role-a"), dict(role_a, name="role-b")]}),
+            ("g-two-files-one-name", "g", "variant", {"references": [role_a, role_b]}),
+            ("g-same-reference-twice", "g", "variant", {"references": [role_a, role_a]}),
+            ("g-two-files-one-name-reversed", "g", "variant", {"references": [role_b, role_a]}),
+            ("h-gate-says-yes", "h", "variant", {
+                "references": refs, "gates": [gate("yes", "/usr/bin/true")]}),
+            ("h-gate-says-no", "h", "variant", {
+                "references": refs, "gates": [gate("no", "/usr/bin/false")]}),
+        ]
+        return [(n, g, r, dict(base(n), **changes)) for n, g, r, changes in table]
+
+    def test_every_variant_is_exactly_what_is_written_here(self):
+        built = self.variant_list()
+        expected = self.expected()
+        self.assertEqual([v["name"] for v in built], [n for n, _, _, _ in expected])
+        for variant, (name, group, role, document) in zip(built, expected):
+            with self.subTest(name):
+                self.assertEqual(variant["group"], group)
+                self.assertEqual(variant["role"], role)
+                self.assertEqual(variant["document"], document)
+
+    def test_the_right_hash_controls_all_differ_from_the_files(self):
+        for variant in self.variant_list():
+            if variant["role"] == "control" and variant["group"] == "d":
+                refs = variant["document"]["references"]
+                self.assertNotEqual(refs[0], self.ref("builder-a.md", "roles/builder/a.md", "alpha\n"))
 
 
 class AnswerTests(unittest.TestCase):
@@ -213,6 +349,20 @@ class AnswerTests(unittest.TestCase):
         self.assertEqual(
             check_cabinet.tidy("reach.visible '/some/where/cabinet/roles/x' does not exist", cabinet),
             "reach.visible '<cabinet>/roles/x' does not exist",
+        )
+
+    def test_a_check_that_times_out_could_not_run(self):
+        error = subprocess.TimeoutExpired(["x"], check_cabinet.CHECK_TIMEOUT_SECONDS)
+        with mock.patch.object(check_cabinet.subprocess, "run", side_effect=error) as run:
+            answer = check_cabinet.run_check(Path("/shuttle"), Path("/doc.json"))
+        self.assertEqual(run.call_args.kwargs["timeout"], 120)
+        self.assertEqual(answer["could_not_run"], "timed out")
+        self.assertFalse(answer["accepted"])
+        self.assertIsNone(answer["reason"])
+        row = dict(answer, name="w", role="variant", note="k")
+        self.assertEqual(
+            check_cabinet.table([row]).splitlines()[-1],
+            "| w | k | check could not run: timed out |",
         )
 
     def test_table_rows(self):

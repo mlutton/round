@@ -33,12 +33,18 @@ SHUTTLE_CHECKOUT=<folder holding Shuttle> \
 The script makes a place (a small git working copy) from a sample's fixture,
 builds one document per variant below, all with the `command` driver and a
 program that does nothing, writes them to `<output folder>/documents/`, runs
-`python3 -m shuttle check` on each and prints the table. It writes `results.md`
-and, with Shuttle's full output, `results.json` in the output folder. Exit 0:
+`python3 -m shuttle check` on each (from the folder holding Shuttle, which
+matters for a relative path) and prints the table. It writes `results.md`
+and, with Shuttle's full output, `results.json` in the output folder. That
+`results.json` is not committed and must not be published: it holds Shuttle's
+full output, including the machine's host name. Exit 0:
 every check ran, whatever it answered (a refusal is a result). Exit 1: some
 check could not run; the table is then headed as not a result, and such a row
-is never read as a refusal. Exit 2: wrong arguments, or no Shuttle package in
-the folder named. In the table, a path of the machine is written `<cabinet>`.
+is never read as a refusal. Exit 2: wrong arguments, an output folder that
+already exists, or no Shuttle package in the folder named. A document with `gates` makes `check` run those commands (Shuttle's README
+says the gates are started in the check form); the two gate variants run
+`/usr/bin/true` and `/usr/bin/false` and nothing else. A check that runs past the
+script's 120 seconds is a could-not-run row ("timed out"), like any other. In the table, a path of the machine is written `<cabinet>`.
 
 `tests/by_value/test_cabinet_experiment.py` pins the whole documents each
 variant builds and the reading of the answers; it does not need Shuttle.
@@ -60,7 +66,8 @@ makes Shuttle accept; it is not a variant of the idea.
 | a-all-files-reversed | the same references, models first and in reverse order | accepted |
 | a-slash-names | the same files, named by their path in the cabinet (roles/builder/role.md) | accepted |
 | a-no-hash-source | a reference with no hash_source | refused: missing_setting (a reference needs name, path, hash, size and hash_source) |
-| a-relative-path | a reference whose path is relative | refused: reference_missing (reference 'builder-handback.md' could not be read) |
+| a-relative-path-not-from-shuttle-folder | a reference whose path is relative to the repository, so it names nothing from the folder Shuttle is run from | refused: reference_missing (reference 'builder-handback.md' could not be read) |
+| a-relative-path-from-shuttle-folder | a reference whose path is relative and does resolve from the folder Shuttle is run from (right hash and size) | accepted |
 | a-missing-file | a reference to a file that is not there | refused: reference_missing (reference 'builder-handback.md' could not be read) |
 | b-reach-both-folders | both folders listed in reach.visible | accepted |
 | b-reach-cabinet-root | the whole cabinet listed in reach.visible | accepted |
@@ -83,37 +90,63 @@ makes Shuttle accept; it is not a variant of the idea.
 | f-instruction-no-hash | an instruction with no hash | refused: instruction_hash_mismatch (the instruction and its hash must be given together) |
 | f-instruction-wrong-hash (control) | an instruction with the wrong hash | refused: instruction_hash_mismatch (the instruction does not match the hash supplied for it) |
 | f-no-instruction | both layers and no instruction (kind plain) | accepted |
+| f-build-no-instruction | kind build with a statement location and no instruction and no hash | refused: missing_setting (this kind expects a statement: the instruction and its hash are needed) |
+| f-judge-no-instruction | kind judge with a statement location and no instruction and no hash | refused: missing_setting (this kind expects a statement: the instruction and its hash are needed) |
 | g-same-file-two-names | one file listed under two names | accepted |
 | g-two-files-one-name | two different files listed under one name, each with its own right hash | refused: reference_hash_mismatch (reference 'role' does not match its hash and size) |
 | g-same-reference-twice | one reference listed twice, whole | accepted |
 | g-two-files-one-name-reversed | the same two files under one name, in the other order | refused: reference_hash_mismatch (reference 'role' does not match its hash and size) |
-| g-one-name-wrong-hash-second (control) | two files under one name, the second with a wrong hash | refused: reference_hash_mismatch (reference 'role' does not match its hash and size) |
-| g-one-name-wrong-hash-first (control) | two files under one name, the first with a wrong hash | refused: reference_hash_mismatch (reference 'role' does not match its hash and size) |
+| h-gate-says-yes | a gates entry running /usr/bin/true (exit 0), both layers as references | accepted |
+| h-gate-says-no | a gates entry running /usr/bin/false (exit 1), both layers as references | refused: gate_said_no (gate 'no' answered no) |
 
 How to read them: the check reports the first refusal it finds, so a document
 with two faults shows one. The variants are grouped by letter: a, every file as
-a reference; b, `reach`; c, a folder as a reference; d, a wrong hash; e, made-up
-fields; f, both layers with an instruction; g, names.
+a reference (and the relative path); b, `reach`; c, a folder as a reference; d,
+a wrong hash; e, made-up fields; f, both layers with an instruction; g, names;
+h, gates. Each document has one change from the plain base, except the gate
+variants, which also carry the references. The controls d, e and
+f-instruction-wrong-hash change one value each and are refused for that value.
+(Two earlier controls, a wrong hash next to a duplicate name, were removed: they
+were refused for the duplicate name anyway and isolated nothing; no claim rests
+on them.)
 
 ## What happens at run time (read, not run)
 
 Nothing here was run. This is from Shuttle's README and code at the commit
 above (`README.md`, sections "The statement and the references" and "The
-executor's reach"; `shuttle/core/notice.py`; `shuttle/shell/input_checks.py`).
+executor's reach", and the line on the check form; `shuttle/core/notice.py`;
+`shuttle/shell/input_checks.py`; `shuttle/core/decisions.py`,
+`verified_reference_hashes`).
 
 - References (variants a, f, g that were accepted). Each reference's path is
-  visible to the executor, read-only, at its own path. The notice that Shuttle
-  adds after the instruction (sent on the executor's standard input) lists
-  `name: path` for each reference, in the order given, and says that a
-  reference wins over a file of the same name in the place. The request record
+  visible to the executor, read-only, at its own path (README, "The executor's
+  reach"). The notice that Shuttle adds after the instruction (sent on the
+  executor's standard input) lists `name: path` for each reference, in the
+  order given, and says that a reference wins over a file of the same name in
+  the place (README, the notice; `shuttle/core/notice.py`). The request record
   holds the exact input text, so it holds every name, path, hash, size and
-  `hash_source` as given. The outcome record's `reference_hashes` is each
-  reference's hash by name, as the check before the start found it.
+  `hash_source` as given. The outcome record's `reference_hashes` is the
+  document's stated hash of each reference, by name, once the input checks have
+  passed (`verified_reference_hashes` in `shuttle/core/decisions.py`; the checks
+  having found each file to hold that hash); it is empty when a check refused
+  the run or there are no references.
 - `reach.visible` (variant b, accepted). Each listed folder is visible
-  read-only; the executor can read everything in it. The notice does not
-  mention these folders (it lists references only), so the executor is not told
-  they are there. The request record holds the folder paths as given. Nothing
-  records a hash of a folder, or which files it held when the run started.
+  read-only (README, `reach`); the executor can read everything in it. The
+  notice does not mention these folders (it lists references only), so the
+  executor is not told they are there. The request record holds the folder paths
+  as given. Shuttle records no hash of a visible folder, and nothing about which
+  files it held when the run started.
+- Gates (variant h). A document's `gates` are commands Shuttle runs before the
+  executor starts, in order; the first answer that is not a yes refuses the run
+  and its name and answer are the reason text (README, gates). Exit 0 is yes and
+  exit 1 is no. So a caller could write its own gate that hashes a folder before
+  a run; what the record would then show is the gate's answer (the gate's name
+  and yes or no), not a hash. Nothing here wrote or ran such a gate; the two
+  variants use programs that look at nothing.
+- A cabinet kept inside the place. The README says the opening fingerprint is
+  the place's own commit and the closing freeze is a commit of the place's files
+  with the opening commit as parent. A cabinet committed inside the place would
+  therefore be covered by those commit ids. This was not tried.
 - The instruction (variant f). Given with its hash, it reaches the executor on
   standard input before the notice. The request record holds the text and the
   hash as given.
@@ -126,16 +159,27 @@ executor's reach"; `shuttle/core/notice.py`; `shuttle/shell/input_checks.py`).
 - Name a file, with its hash and size, as a reference; Shuttle checks both
   before the run and refuses a mismatch (variants d, in the check as well as in
   a run).
-- Name any number of files this way, including every file of a folder, one
-  entry each (variant a). A name may hold a slash (a-slash-names).
-- Make a folder visible, read-only, by its absolute path (variant b), with no
-  hash.
+- Name several files this way, including every file of a folder, one entry each
+  (variant a: five files were tried). A name may hold a slash (a-slash-names).
+- Name a file by a relative path, which is read from the folder Shuttle is run
+  from: one that resolves there is accepted (a-relative-path-from-shuttle-folder).
+  Shuttle's check has no rule against a relative path; one that does not resolve
+  from that folder is refused as unreadable, the same as a file that is not
+  there (a-relative-path-not-from-shuttle-folder, a-missing-file).
+- Make a folder visible by its absolute path (variant b), with no hash. (Read,
+  not run: it is read-only to the executor, README "The executor's reach".)
 - Give an instruction with its hash (kind plain: both or neither; kinds build
-  and judge: both, and a statement location).
+  and judge: both, and a statement location). Kind build or judge with no
+  instruction is refused with the instruction and its hash needed
+  (f-build-no-instruction, f-judge-no-instruction); kind plain with none is
+  accepted (f-no-instruction).
 - List the same file under two names (g-same-file-two-names), and the same
   reference twice (g-same-reference-twice).
-- The order of references is kept in the notice; the check accepts either
-  order (a-all-files-reversed).
+- The order of references is kept in the notice (read, not run:
+  `shuttle/core/notice.py`); the check accepts either order
+  (a-all-files-reversed).
+- Name gates. A gate that exits 0 gives no refusal and one that exits 1 refuses
+  the run as `gate_said_no` (h-gate-says-yes, h-gate-says-no).
 
 ## What it cannot say today
 
@@ -143,33 +187,40 @@ executor's reach"; `shuttle/core/notice.py`; `shuttle/shell/input_checks.py`).
   folder has no hash yet). A made-up field naming a folder, or a hash of one,
   is refused as unknown, at the top of the document, in a reference and in
   `reach` (variants e, b-reach-with-hash).
-- A folder made visible and pinned together. `reach` lists paths only; the
-  record has the path and no content, so nothing in the document pins what the
-  folder holds: a file added to it or changed in it is not caught by any check
-  the document can ask for.
+- A folder made visible and pinned together by Shuttle itself. Shuttle records
+  no hash for a visible folder: `reach` lists paths only, and the request record
+  has the path and no content. No built-in check catches a file added to the
+  folder or changed in it. A caller can supply its own gate that checks a
+  folder (h-gate-says-yes and h-gate-says-no show that a gate is accepted and
+  that its answer decides), and the record would then show the gate's answer,
+  not a hash (read, not run). A cabinet kept inside the place would be covered
+  by the place's own commit ids (read, not run; see above).
 - Which layer a file belongs to. A reference has a name, a path, a hash, a size
   and a `hash_source`, and no other field; role and model files differ only by
   their names.
-- Two different files under one name, even each with its right hash (g-two-files-one-name,
-  in either order). Reading `shuttle/shell/input_checks.py`: the check keeps one
-  hash and size per name, the last one read, and compares every reference of
-  that name to it, so only identical bytes can share a name. The outcome
-  record's `reference_hashes` is also by name.
+- Two different files under one name, even each with its right hash
+  (g-two-files-one-name, in either order). Reading
+  `shuttle/shell/input_checks.py` (read, not run): the check keeps one hash and
+  size per name, the last one read, and compares every reference of that name to
+  it, so only identical bytes can share a name. The outcome record's
+  `reference_hashes` is also by name. (No variant isolates a wrong hash next to
+  a duplicate name; this is the code reading and the two refusals above.)
 - Any statement of what a role or model folder is for. Shuttle hands over
   files; the executor is told a name and a path, not that a file is a rule or a
-  wording note.
+  wording note (read, not run: `shuttle/core/notice.py`).
 - A record that shows the folders by their own identity. What a record shows is
   per-file hashes (references) or paths (reach), never a folder's hash, never a
   list of the files a folder held, and never the layers in a stated order
-  apart from the order of the references' entries in the request record.
-- A reference given by a relative path, or one with no `hash_source`: both
-  refused (a-relative-path, a-no-hash-source).
+  apart from the order of the references' entries in the request record (read,
+  not run).
+- A reference with no `hash_source` (refused: a-no-hash-source).
 
 ## What this does not test
 
 - Nothing is run. No executor is started, so nothing shows what an executor can
   in fact see or read in a box; the run-time section is Shuttle's own text, not
-  an observation.
+  an observation. (The check form did start the two gate commands, the programs
+  `true` and `false`.)
 - Only the `command` driver is used. No vendor driver and no coding agent was
   built into a document, so nothing is said about how a vendor's tool would use
   a reference or a visible folder, or about what a vendor driver adds to the
@@ -177,8 +228,13 @@ executor's reach"; `shuttle/core/notice.py`; `shuttle/shell/input_checks.py`).
 - Only the check form's answer is read. A check says what a run would refuse
   now, not what a run would do. It passes no judgment on a role's or a model's
   wording.
-- The documents are made against a folder of this repository; a cabinet that
-  lives elsewhere (a home folder, a temporary folder, a different checkout) can
-  meet other refusals (`reach.visible` folders under the home folder, for
-  example, have their own rules in Shuttle's README) that these variants did not
-  try.
+- Gates beyond the two controls: no gate that reads a folder or hashes anything
+  was written or run, so what such a gate would record, and whether its limit
+  and environment (PATH only) allow it, is not shown.
+- The place's commit ids: no cabinet was put inside the place, and no run made
+  a commit, so the statement about commit ids is the README's text only.
+- A cabinet under a home folder: the documents are made against a folder of this
+  repository, and a cabinet that lives elsewhere (a home folder, a temporary
+  folder, a different checkout) can meet other refusals (`reach.visible`
+  folders under the home folder, for example, have their own rules in Shuttle's
+  README) that these variants did not try.

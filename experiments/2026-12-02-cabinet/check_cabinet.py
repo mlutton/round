@@ -4,10 +4,12 @@ could, and run Shuttle's check on each.
 Usage: SHUTTLE_CHECKOUT=<folder holding a Shuttle checkout> \
     python3 experiments/2026-12-02-cabinet/check_cabinet.py <output folder>
 
-The output folder must not exist. Nothing is run: Shuttle's check form starts no executor. Every
-document uses the `command` driver. Exit 2: wrong arguments or no Shuttle package in the folder
-named. Exit 1: some check could not run (the table is then headed as not a result). Exit 0: every
-check ran, whatever it answered; a refusal is a result.
+The output folder must not exist. No executor is started: Shuttle's check form starts none. It does
+start the commands of a document's `gates`, so the two gate variants run /usr/bin/true and
+/usr/bin/false, and nothing else is run. Every document uses the `command` driver. Exit 2: wrong
+arguments, an output folder that already exists, or no Shuttle package in the folder named. Exit 1:
+some check could not run, a timeout included (the table is then headed as not a result). Exit 0:
+every check ran, whatever it answered; a refusal is a result.
 """
 
 import hashlib
@@ -30,6 +32,7 @@ FORMAT_VERSION = 1
 TIME_LIMIT_SECONDS = 60
 PROGRAM = "/usr/bin/python3"
 INSTRUCTION = "Read the files you were given, then end with a short report."
+CHECK_TIMEOUT_SECONDS = 120
 HASH_SOURCE = "computed by the experiment script"
 
 
@@ -85,9 +88,20 @@ def base_document(request_id: str, place: Path, records: Path) -> dict:
     }
 
 
-def build_variants(cabinet: Path, place: Path, records: Path, statements: Path) -> list[dict]:
+GATE_LIMIT_SECONDS = 10
+
+
+def gate(name: str, command: str) -> dict:
+    """A `gates` entry that runs a harmless program on the machine and nothing else."""
+    return {"name": name, "command": command, "arguments": [], "limit_seconds": GATE_LIMIT_SECONDS}
+
+
+def build_variants(
+    cabinet: Path, place: Path, records: Path, statements: Path, shuttle: Path
+) -> list[dict]:
     """Every variant: {name, group, role, note, document}. `role` is "variant", "control" or
-    "change" (a variant added to show what change makes Shuttle accept)."""
+    "change" (a variant added to show what change makes Shuttle accept). `shuttle` is the folder
+    the check is run from: a relative path is read from there."""
     files = cabinet_files(cabinet)
     refs = [reference(flat_name(rel), path) for rel, path in files]
     path_refs = [reference(rel, path) for rel, path in files]
@@ -112,8 +126,14 @@ def build_variants(cabinet: Path, place: Path, records: Path, statements: Path) 
         references=path_refs)
     add("a-no-hash-source", "a", "variant", "a reference with no hash_source",
         references=[{k: v for k, v in refs[0].items() if k != "hash_source"}])
-    add("a-relative-path", "a", "variant", "a reference whose path is relative",
+    add("a-relative-path-not-from-shuttle-folder", "a", "variant",
+        "a reference whose path is relative to the repository, so it names nothing from the "
+        "folder Shuttle is run from",
         references=[dict(refs[0], path=f"{cabinet.name}/{files[0][0]}")])
+    add("a-relative-path-from-shuttle-folder", "a", "variant",
+        "a reference whose path is relative and does resolve from the folder Shuttle is run from "
+        "(right hash and size)",
+        references=[dict(refs[0], path=os.path.relpath(files[0][1], shuttle))])
     add("a-missing-file", "a", "variant", "a reference to a file that is not there",
         references=[dict(refs[0], path=str(cabinet / "roles" / "builder" / "nothing.md"))])
     add("b-reach-both-folders", "b", "variant", "both folders listed in reach.visible",
@@ -167,6 +187,10 @@ def build_variants(cabinet: Path, place: Path, records: Path, statements: Path) 
         instruction=INSTRUCTION, instruction_hash=sha256_text("other"), references=refs)
     add("f-no-instruction", "f", "variant", "both layers and no instruction (kind plain)",
         references=refs)
+    for kind in ("build", "judge"):
+        add(f"f-{kind}-no-instruction", "f", "variant",
+            f"kind {kind} with a statement location and no instruction and no hash",
+            kind=kind, references=refs, statement_location=str(statements / f"{kind}.statement"))
     add("g-same-file-two-names", "g", "variant", "one file listed under two names",
         references=[reference("role-a", one_file), reference("role-b", one_file)])
     add("g-two-files-one-name", "g", "variant",
@@ -177,14 +201,12 @@ def build_variants(cabinet: Path, place: Path, records: Path, statements: Path) 
     add("g-two-files-one-name-reversed", "g", "variant",
         "the same two files under one name, in the other order",
         references=[reference("role", other_file), reference("role", one_file)])
-    add("g-one-name-wrong-hash-second", "g", "control",
-        "two files under one name, the second with a wrong hash",
-        references=[reference("role", one_file),
-                    dict(reference("role", other_file), hash=sha256_text("x"))])
-    add("g-one-name-wrong-hash-first", "g", "control",
-        "two files under one name, the first with a wrong hash",
-        references=[dict(reference("role", one_file), hash=sha256_text("x")),
-                    reference("role", other_file)])
+    add("h-gate-says-yes", "h", "variant",
+        "a gates entry running /usr/bin/true (exit 0), both layers as references",
+        references=refs, gates=[gate("yes", "/usr/bin/true")])
+    add("h-gate-says-no", "h", "variant",
+        "a gates entry running /usr/bin/false (exit 1), both layers as references",
+        references=refs, gates=[gate("no", "/usr/bin/false")])
     return out
 
 
@@ -229,15 +251,21 @@ def find_reason_text(value):
 
 def run_check(shuttle: Path, document_file: Path) -> dict:
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    done = subprocess.run(
-        [sys.executable, "-m", "shuttle", "check", str(document_file)],
-        cwd=shuttle,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        timeout=120,
-    )
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "shuttle", "check", str(document_file)],
+            cwd=shuttle,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=CHECK_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        return {
+            "accepted": False, "reason": None, "text": None, "ran": False, "output": "",
+            "exit_code": None, "could_not_run": "timed out",
+        }
     answer = parse_check_output(done.stdout)
     answer["exit_code"] = done.returncode
     if not answer["ran"]:
@@ -301,7 +329,7 @@ def main(argv: list[str]) -> int:
     make_place(ROOT / PLACE_ITEM, place)
 
     rows = []
-    for variant in build_variants(CABINET, place, out / "records", out / "statements"):
+    for variant in build_variants(CABINET, place, out / "records", out / "statements", shuttle):
         document_file = out / "documents" / f"{variant['name']}.json"
         document_file.write_text(json.dumps(variant["document"], indent=2) + "\n")
         answer = run_check(shuttle, document_file)
