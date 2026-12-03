@@ -1,0 +1,1276 @@
+{
+  "outcome_to_receipt": [
+    {
+      "outcome_field": "schema",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "a constant Treadle writes",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "item",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "the request record's input holds the Shuttle document, not the item",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "item_sha256",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "the receipt's input_hash is over the Shuttle document, not the item file",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "attempt.folder",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "Treadle's own output folder",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "attempt.started",
+      "from_receipt": [
+        "execution.started_at"
+      ],
+      "how": "derived",
+      "note": "of the first run; Treadle's own clock is the other source",
+      "source_states_seen": {
+        "execution.started_at": {
+          "value": 12,
+          "none": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "attempt.ended",
+      "from_receipt": [
+        "execution.ended_at"
+      ],
+      "how": "derived",
+      "note": "of the last run",
+      "source_states_seen": {
+        "execution.ended_at": {
+          "value": 12,
+          "none": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "attempt.treadle_commit",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "Treadle's own",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "attempt.shuttle_commit",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "execution_version is a version text, not a commit id; no receipt field holds the commit Shuttle ran from",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "ending",
+      "from_receipt": [
+        "ending.ending",
+        "ending.reason"
+      ],
+      "how": "derived",
+      "note": "Treadle's four words are its own decision over every run's ending and the item's expectations; the receipt has seven endings of one run",
+      "source_states_seen": {
+        "ending.ending": {
+          "value": 15
+        },
+        "ending.reason": {
+          "none": 12,
+          "value": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.check.answer",
+      "from_receipt": [
+        "ending.ending"
+      ],
+      "how": "derived",
+      "note": "only if the check is a real run that ends could_not_start; the check form writes no record (read, not run)",
+      "source_states_seen": {
+        "ending.ending": {
+          "value": 15
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.check.reasons[].code",
+      "from_receipt": [
+        "ending.reason"
+      ],
+      "how": "direct",
+      "note": "one reason per run, not a list",
+      "source_states_seen": {
+        "ending.reason": {
+          "none": 12,
+          "value": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.check.reasons[].detail",
+      "from_receipt": [
+        "ending.reason_text"
+      ],
+      "how": "direct",
+      "note": "the text names the place by its path",
+      "source_states_seen": {
+        "ending.reason_text": {
+          "none": 12,
+          "value": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.runs[].name",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "the step's or check's name is the item's; the receipt has only the request id",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.runs[].role",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "header.kind is plain for every run; no fact, step or check role",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.runs[].mark",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "the item's own mark",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.runs[].request_id",
+      "from_receipt": [
+        "header.request_id"
+      ],
+      "how": "direct",
+      "note": "",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.runs[].request_record.path",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "the records location and the name form are Treadle's input; the receipt does not name its own path",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.runs[].request_record.sha256",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "no hash of either record is written; Treadle would hash the files",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.runs[].outcome_record.path",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "as the request record's path",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.runs[].outcome_record.sha256",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "as the request record's hash",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.runs[].shuttle_ending",
+      "from_receipt": [
+        "ending.ending"
+      ],
+      "how": "direct",
+      "note": "",
+      "source_states_seen": {
+        "ending.ending": {
+          "value": 15
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.runs[].exit_code",
+      "from_receipt": [
+        "execution.exit_code"
+      ],
+      "how": "direct",
+      "note": "a run that did not start has none",
+      "source_states_seen": {
+        "execution.exit_code": {
+          "value": 12,
+          "none": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.runs[].executor_seconds",
+      "from_receipt": [
+        "execution.duration_executor_seconds"
+      ],
+      "how": "direct",
+      "note": "",
+      "source_states_seen": {
+        "execution.duration_executor_seconds": {
+          "value": 12,
+          "none": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.runs[].whole_seconds",
+      "from_receipt": [
+        "execution.started_at",
+        "execution.ended_at"
+      ],
+      "how": "derived",
+      "note": "observed_runtime is not built; the seconds are the difference of two times",
+      "source_states_seen": {
+        "execution.started_at": {
+          "value": 12,
+          "none": 3
+        },
+        "execution.ended_at": {
+          "value": 12,
+          "none": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.runs[].fingerprint_before",
+      "from_receipt": [
+        "execution.fingerprint_before"
+      ],
+      "how": "direct",
+      "note": "",
+      "source_states_seen": {
+        "execution.fingerprint_before": {
+          "value": 12,
+          "none": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.runs[].fingerprint_after",
+      "from_receipt": [
+        "execution.fingerprint_after"
+      ],
+      "how": "direct",
+      "note": "equals fingerprint_before when the run changed nothing; none for a run that did not start",
+      "source_states_seen": {
+        "execution.fingerprint_after": {
+          "value": 12,
+          "none": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.runs[].files_written",
+      "from_receipt": [
+        "execution.files_added",
+        "execution.files_changed",
+        "execution.files_deleted",
+        "execution.files_list_kept_file"
+      ],
+      "how": "derived",
+      "note": "the receipt counts files; the list of names is not built",
+      "source_states_seen": {
+        "execution.files_added": {
+          "value": 12,
+          "none": 3
+        },
+        "execution.files_changed": {
+          "value": 12,
+          "none": 3
+        },
+        "execution.files_deleted": {
+          "value": 12,
+          "none": 3
+        },
+        "execution.files_list_kept_file": {
+          "not built": 12,
+          "none": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.not_run[].name",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "a step by other is never handed to Shuttle",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.not_run[].by",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "as above",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.not_run[].note",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "as above",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.between_runs[].after",
+      "from_receipt": [
+        "header.request_id"
+      ],
+      "how": "derived",
+      "note": "the run before",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.between_runs[].before",
+      "from_receipt": [
+        "header.request_id"
+      ],
+      "how": "derived",
+      "note": "the run after",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.between_runs[].same",
+      "from_receipt": [
+        "execution.fingerprint_after",
+        "execution.fingerprint_before"
+      ],
+      "how": "derived",
+      "note": "after of one run against before of the next; seen true only after the place was moved to the closing commit",
+      "source_states_seen": {
+        "execution.fingerprint_after": {
+          "value": 12,
+          "none": 3
+        },
+        "execution.fingerprint_before": {
+          "value": 12,
+          "none": 3
+        }
+      }
+    },
+    {
+      "outcome_field": "observed.between_runs[].files",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "the receipt gives no file names; git in the place would",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.shuttle_fields.set",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "Treadle's own record of the document it wrote",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "observed.shuttle_fields.read",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "Treadle's own record of what it read",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "judged.by",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "no judge in the receipt",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "judged.result",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "as above",
+      "source_states_seen": {}
+    },
+    {
+      "outcome_field": "judged.reasons",
+      "from_receipt": "nothing in the receipt",
+      "how": "none",
+      "note": "as above",
+      "source_states_seen": {}
+    }
+  ],
+  "receipt_to_outcome": [
+    {
+      "receipt_field": "header.record_id",
+      "states_seen": "plain value (no state)",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "header.record_type",
+      "states_seen": "plain value (no state)",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "header.time",
+      "states_seen": "plain value (no state)",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "header.request_id",
+      "states_seen": "plain value (no state)",
+      "outcome_places": [
+        "observed.runs[].request_id",
+        "observed.between_runs[].after",
+        "observed.between_runs[].before"
+      ]
+    },
+    {
+      "receipt_field": "header.thread",
+      "states_seen": "plain value (no state)",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "header.round",
+      "states_seen": "plain value (no state)",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "header.parent_session",
+      "states_seen": "plain value (no state)",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "header.asked_by",
+      "states_seen": "plain value (no state)",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "header.kind",
+      "states_seen": "plain value (no state)",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "header.executor_name",
+      "states_seen": "plain value (no state)",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "header.record_version",
+      "states_seen": "plain value (no state)",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "request.input",
+      "states_seen": "plain value (no state)",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "ending.ending",
+      "states_seen": {
+        "value": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "ending",
+        "observed.check.answer",
+        "observed.runs[].shuttle_ending"
+      ]
+    },
+    {
+      "receipt_field": "ending.reason",
+      "states_seen": {
+        "none": 12,
+        "value": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "ending",
+        "observed.check.reasons[].code"
+      ]
+    },
+    {
+      "receipt_field": "ending.failed_step",
+      "states_seen": {
+        "none": 12,
+        "value": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "ending.reason_text",
+      "states_seen": {
+        "none": 12,
+        "value": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "observed.check.reasons[].detail"
+      ]
+    },
+    {
+      "receipt_field": "ending.receipt_id",
+      "states_seen": {
+        "value": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "ending.everything_stopped",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.execution_version",
+      "states_seen": {
+        "value": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.host",
+      "states_seen": {
+        "value": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.started_at",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "attempt.started",
+        "observed.runs[].whole_seconds"
+      ]
+    },
+    {
+      "receipt_field": "execution.ended_at",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "attempt.ended",
+        "observed.runs[].whole_seconds"
+      ]
+    },
+    {
+      "receipt_field": "execution.observed_runtime",
+      "states_seen": {
+        "not built": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.duration_gates_seconds",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.duration_opening_freeze_seconds",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.duration_executor_seconds",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "observed.runs[].executor_seconds"
+      ]
+    },
+    {
+      "receipt_field": "execution.duration_closing_freeze_seconds",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.duration_delivery_seconds",
+      "states_seen": {
+        "not built": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.input_hash",
+      "states_seen": {
+        "value": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.reference_hashes",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.fingerprint_before",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "observed.runs[].fingerprint_before",
+        "observed.between_runs[].same"
+      ]
+    },
+    {
+      "receipt_field": "execution.fingerprint_after",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "observed.runs[].fingerprint_after",
+        "observed.between_runs[].same"
+      ]
+    },
+    {
+      "receipt_field": "execution.changed_nothing",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.files_added",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "observed.runs[].files_written"
+      ]
+    },
+    {
+      "receipt_field": "execution.files_changed",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "observed.runs[].files_written"
+      ]
+    },
+    {
+      "receipt_field": "execution.files_deleted",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "observed.runs[].files_written"
+      ]
+    },
+    {
+      "receipt_field": "execution.files_list_kept_file",
+      "states_seen": {
+        "not built": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "observed.runs[].files_written"
+      ]
+    },
+    {
+      "receipt_field": "execution.delivered",
+      "states_seen": {
+        "not built": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.delivery_branch",
+      "states_seen": {
+        "not built": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.delivery_branch_reason",
+      "states_seen": {
+        "not built": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.exit_code",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": [
+        "observed.runs[].exit_code"
+      ]
+    },
+    {
+      "receipt_field": "execution.signal",
+      "states_seen": {
+        "cannot tell": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.peak_memory_bytes",
+      "states_seen": {
+        "not built": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.processor_time_seconds",
+      "states_seen": {
+        "not built": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.session_file_kept_at",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.standard_output_kept",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.standard_error_kept",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.final_message_kept",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.instruction_sent_kept",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.instruction_statement_file_kept",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.setup_sent_kept",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.setup_standard_output_kept",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.setup_standard_error_kept",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.setup_final_message_kept",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.closing_sent_kept",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.closing_standard_output_kept",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.closing_standard_error_kept",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.closing_final_message_kept",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.statement_asked_by",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.setup_part",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.instruction_part",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.closing_part",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.anomalies",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.teardown_failure",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.stop_reason",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.stop_asker",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.setup_questions_version",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.closing_questions_version",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.setup_tokens_in",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.instruction_tokens_in",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.closing_tokens_in",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.framework_tokens_in",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.setup_tokens_out",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.instruction_tokens_out",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.closing_tokens_out",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.framework_tokens_out",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.setup_tokens_cached",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.instruction_tokens_cached",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.closing_tokens_cached",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "execution.framework_tokens_cached",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.executor_driver_name",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.executor_driver_version",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.tool_version",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.model",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.effort",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.tokens_in",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.tokens_out",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.tokens_cached",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.activity",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.session_id",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.refused_actions",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.quota_level",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.vendor_limit_reached",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.vendor_limit_reset",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.tool_made_own_commits",
+      "states_seen": {
+        "value": 12,
+        "none": 3
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.load_lists_differ",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.load_lists_kept_file",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.changed_self_loaded_file",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor_driver.waiting_question",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor.statement_state",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor.statement_hash",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor.statement_location",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    },
+    {
+      "receipt_field": "executor.claim",
+      "states_seen": {
+        "none": 15
+      },
+      "in_runs": "15 of 15",
+      "outcome_places": "no place in the outcome"
+    }
+  ],
+  "endings_not_seen": [
+    "time_limit: read, not run",
+    "memory_limit: read, not run",
+    "stopped_from_outside: read, not run",
+    "asked_for_a_human: read, not run",
+    "execution_failed: read, not run"
+  ]
+}
