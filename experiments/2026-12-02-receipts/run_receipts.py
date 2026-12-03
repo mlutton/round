@@ -7,7 +7,7 @@ The output folder must not exist: it gets places, records, documents and the ful
 The public results folder gets results.md, results.json and mapping.json with no machine path,
 host name or user name in them (a check at the end refuses to write them if one is there).
 
-Only documents whose executor is the command driver are run: no model starts.
+Only documents whose executor is the command driver are run: no model starts. After a fact run with changes to the place not allowed that fails the item, one control run (the same fact, changes allowed) is made.
 Exit 0: every run was made. Exit 1: a run could not start on this machine (nothing after it is
 run, and the results say they are not a result of the samples). Exit 2: wrong arguments.
 """
@@ -17,6 +17,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -69,6 +70,23 @@ HEADER_FIELDS = (
 )
 RUN_TIMEOUT_SECONDS = 180
 ADOPT_STEP = "git reset (mixed) to the previous run's closing commit"
+FREEZE_PATTERN = "refs/shuttle/freeze/"
+COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+# Reasons of a `could_not_start` ending (Shuttle's fixed list, `REASONS_BY_ENDING`) that mean
+# "this machine could not start the run" and not "Shuttle refused this document or place".
+# Each is treated as NOT A RESULT of the samples. The others on the list are about the document,
+# the place, the records folder, a gate or a setup call, and stay ordinary refusals.
+MACHINE_REASONS = (
+    "launch_failed",  # the executor never started: a tool missing, no user manager, no user namespaces
+    "program_not_started",  # the box was made and could not run the program
+    "program_not_visible",  # the box would not show the program file, which depends on this machine's layout
+    "tool_not_installed",  # the executor driver's tool is not installed here
+    "no_login",  # the vendor tool has no login here
+    "memory_cap_unavailable",  # this machine cannot cap memory for a user scope
+    "freeze_failed",  # the opening freeze (git work in the place) failed here
+    "execution_error",  # Shuttle itself broke while starting
+)
 
 
 # ---- reading records (no Shuttle needed) ----
@@ -183,13 +201,83 @@ def git_env() -> dict:
     return env
 
 
-def adopt_closing_commit(place: Path, commit: str) -> None:
+def adopt_closing_commit(place: Path, commit) -> None:
+    """Mixed reset of the place's branch to `commit`; the commit comes from a receipt field."""
+    if not isinstance(commit, str) or not COMMIT_ID.fullmatch(commit):
+        raise ValueError("the closing commit in the receipt is not a full hexadecimal commit id")
     subprocess.run(
-        ["git", "-c", "core.hooksPath=/dev/null", "reset", "--quiet", commit],
+        ["git", "-c", "core.hooksPath=/dev/null", "reset", "--quiet", "--mixed", commit, "--"],
         cwd=place,
         env=git_env(),
         check=True,
     )
+
+
+def git_out(place: Path, *args: str):
+    """Standard output of one git command in the place, or None when it fails."""
+    done = subprocess.run(
+        ["git", *args], cwd=place, env=git_env(),
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def place_reads(place: Path, closing, opening) -> dict:
+    """What the place itself shows after a run that changed it (read from git, not from a record)."""
+    refs = (git_out(place, "for-each-ref", "--format=%(objectname)", FREEZE_PATTERN) or "").split()
+    return {
+        "freeze_references": len(refs),
+        "a_freeze_reference_is_the_closing_commit": closing in refs,
+        "branch_head_is_the_closing_commit": git_out(place, "rev-parse", "HEAD") == closing,
+        "closing_commit_parent_is_the_opening_commit": git_out(place, "rev-parse", f"{closing}^") == opening,
+    }
+
+
+def files_digest(place: Path) -> str:
+    """One hash over the working files of the place (everything but its git folder)."""
+    digest = hashlib.sha256()
+    for folder, names, files in os.walk(place):
+        if Path(folder) == place:
+            names[:] = [n for n in names if n != ".git"]
+        names.sort()
+        for name in sorted(files):
+            path = Path(folder) / name
+            digest.update(str(path.relative_to(place)).encode() + b"\0")
+            if path.is_symlink():
+                digest.update(b"link:" + os.readlink(path).encode())
+            else:
+                digest.update(path.read_bytes())
+            digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def adopt_reads(place: Path, commit: str, opening) -> dict:
+    """Run the reset and report what the place shows before and after it."""
+    before_files = files_digest(place)
+    before_head = git_out(place, "rev-parse", "HEAD")
+    branch = git_out(place, "symbolic-ref", "--short", "HEAD")
+    adopt_closing_commit(place, commit)
+    return {
+        "branch_head_was_the_opening_commit": before_head == opening,
+        "branch_head_is_the_closing_commit_after": git_out(place, "rev-parse", "HEAD") == commit,
+        "closing_commit_parent_is_the_opening_commit": git_out(place, "rev-parse", f"{commit}^") == opening,
+        "same_branch_after": git_out(place, "symbolic-ref", "--short", "HEAD") == branch,
+        "working_files_unchanged_by_the_reset": files_digest(place) == before_files,
+        "place_clean_after": place_status(place) == "",
+    }
+
+
+def records_for(records: Path, request_id: str) -> dict:
+    """The files in the records folder for one request id, by name, with their hashes."""
+    found = {}
+    for path in sorted(records.glob(f"{glob_escape(request_id)}.*")):
+        if path.is_file():
+            found[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return found
+
+
+def glob_escape(text: str) -> str:
+    return re.sub(r"([*?\[])", r"[\1]", text)
 
 
 def place_status(place: Path) -> str:
@@ -204,7 +292,10 @@ def place_status(place: Path) -> str:
 
 
 def classify(done: dict, records: dict) -> str:
-    """ran | refused | refused_no_record | could_not_start_here"""
+    """ran | refused | refused_no_record | could_not_start_here
+
+    Of the endings `could_not_start`, a reason in MACHINE_REASONS is `could_not_start_here`.
+    """
     outcome = records["outcome"]
     if outcome is None:
         if "already used" in done["stderr"]:
@@ -214,11 +305,13 @@ def classify(done: dict, records: dict) -> str:
     ending = get(fields, "ending.ending")[1]
     reason = get(fields, "ending.reason")[1]
     if ending == "could_not_start":
-        return "could_not_start_here" if reason == "launch_failed" else "refused"
+        return "could_not_start_here" if reason in MACHINE_REASONS else "refused"
     return "ran"
 
 
-def describe_run(sample, entry, attempt, note, done, records, scrub) -> dict:
+def describe_run(sample, entry, attempt, note, done, records, scrub, files_before=None, files_after=None) -> dict:
+    files_before = files_before or {}
+    files_after = files_after if files_after is not None else files_before
     row = {
         "sample": sample,
         "document": entry["name"],
@@ -227,7 +320,9 @@ def describe_run(sample, entry, attempt, note, done, records, scrub) -> dict:
         "between_runs": note,
         "process_exit": done["exit"],
         "request_id": entry["document"]["request_id"],
-        "record_written": records["outcome"] is not None,
+        "record_written": files_after != files_before,
+        "records_for_the_id_before": len(files_before),
+        "records_for_the_id_after": len(files_after),
         "problems": records["problems"],
         "stderr_line": scrub.text(done["stderr"].strip().splitlines()[0]) if done["stderr"].strip() else None,
     }
@@ -286,27 +381,34 @@ def run_sample(sample, relative, shuttle, out, env, scrub_maker) -> dict:
                 raise RuntimeError("more than four tries for one document")
             document_file = out / "documents" / f"{sample}.{entry['name']}.{attempt}.json"
             document_file.write_text(json.dumps(entry["document"], indent=2) + "\n")
+            request_id = entry["document"]["request_id"]
+            files_before = records_for(records_folder, request_id)
             done = run_shuttle(shuttle, document_file, env)
+            files_after = records_for(records_folder, request_id)
             if "already used" in done["stderr"]:
                 records = {"request": None, "outcome": None, "problems": []}  # an old record is not this run's
             else:
-                records = read_records(records_folder, entry["document"]["request_id"])
-            row = describe_run(sample, entry, attempt, note, done, records, scrub)
+                records = read_records(records_folder, request_id)
+            row = describe_run(sample, entry, attempt, note, done, records, scrub, files_before, files_after)
             row["_raw"] = {"stdout": done["stdout"], "stderr": done["stderr"]}
             rows.append(row)
+            if (row["kind"] == "ran" and row["fingerprint_after"]
+                    and row["fingerprint_after"] != row["fingerprint_before"]):
+                row["place_reads_after_the_run"] = place_reads(
+                    place, row["fingerprint_after"], row["fingerprint_before"])
             if row["kind"] == "could_not_start_here":
                 return {"sample": sample, "rows": rows, "stop": None, "between": between,
                         "not_run": not_run, "could_not_start": row["stderr_line"] or row["reason"]}
             if row["kind"] == "refused" and row["reason"] == "place_has_uncommitted_changes" and previous:
-                adopt_closing_commit(place, previous["fingerprint_after"])
-                clean = place_status(place) == ""
-                note = f"{ADOPT_STEP}; same request id (place clean afterwards: {str(clean).lower()})"
-                between.append({"before": entry["name"], "step": ADOPT_STEP, "place_clean_after": clean})
+                reads = adopt_reads(place, previous["fingerprint_after"], previous["fingerprint_before"])
+                note = f"{ADOPT_STEP}; same request id (place clean afterwards: {str(reads['place_clean_after']).lower()})"
+                between.append({"before": entry["name"], "step": ADOPT_STEP,
+                                "place_reads_around_the_step": reads})
                 continue
             if row["kind"] == "refused_no_record" and not fresh_id_used:
                 fresh_id_used = True
                 entry["document"] = dict(entry["document"], request_id=entry["document"]["request_id"] + "-again")
-                note = "a new request id"
+                note = "a new request id (the reset was kept)"
                 between.append({"before": entry["name"], "step": "new request id"})
                 continue
             break
@@ -333,12 +435,46 @@ def run_sample(sample, relative, shuttle, out, env, scrub_maker) -> dict:
                     f"starting fact {number} ({fact['name']}) exited {row['executor_exit']}; "
                     f"the item expects {expected}"
                 )
+                control = run_control(sample, entry, shuttle, out, env, records_folder, scrub, row)
+                if control is not None:
+                    rows.append(control)
+                    if control["kind"] == "could_not_start_here":
+                        return {"sample": sample, "rows": rows, "stop": None, "between": between,
+                                "not_run": not_run, "could_not_start": control["stderr_line"] or control["reason"]}
                 break
         elif entry["role"] == "step" and row["executor_exit"] != 0:
             stop = f"{entry['name']} exited {row['executor_exit']}"
             break
     return {"sample": sample, "rows": rows, "stop": stop, "between": between,
             "not_run": not_run, "could_not_start": None}
+
+
+def run_control(sample, entry, shuttle, out, env, records_folder, scrub, failed_row):
+    """After a fact that did not hold, the same fact once more with changes to the place allowed.
+
+    Only for a fact run with `changes_to_place: not`. It shows whether the failure depends on that
+    setting. It starts no later run, and it is not a step of the item.
+    """
+    document = entry["document"]
+    if document.get("changes_to_place") != "not":
+        return None
+    control_entry = {
+        "name": f"{entry['name']} (control: changes allowed)",
+        "role": "control",
+        "document": dict(document, request_id=document["request_id"] + "-control", changes_to_place="allowed"),
+    }
+    request_id = control_entry["document"]["request_id"]
+    document_file = out / "documents" / f"{sample}.{entry['name']}.control.json"
+    document_file.write_text(json.dumps(control_entry["document"], indent=2) + "\n")
+    files_before = records_for(records_folder, request_id)
+    done = run_shuttle(shuttle, document_file, env)
+    files_after = records_for(records_folder, request_id)
+    records = read_records(records_folder, request_id)
+    row = describe_run(sample, control_entry, 1, "control: the same fact, changes to the place allowed",
+                       done, records, scrub, files_before, files_after)
+    row["_raw"] = {"stdout": done["stdout"], "stderr": done["stderr"]}
+    row["same_executor_exit_as_the_fact_run"] = row["executor_exit"] == failed_row["executor_exit"]
+    return row
 
 
 # ---- the results ----
@@ -409,7 +545,12 @@ def run_table(results: list[dict]) -> str:
             if row["kind"] == "refused":
                 ended = f"refused: {row['reason']}"
             elif row["kind"] == "refused_no_record":
-                ended = f"refused, no record: {row['stderr_line']}"
+                ended = (
+                    f"refused, no record written (the records folder held {row['records_for_the_id_before']} "
+                    f"files for the id before and {row['records_for_the_id_after']} after, "
+                    f"{'changed' if row['record_written'] else 'unchanged'}): "
+                    f"{row['stderr_line']}"
+                )
             elif row["kind"] == "could_not_start_here":
                 ended = f"COULD NOT START ON THIS MACHINE: {row['stderr_line'] or row['reason']}"
             else:
