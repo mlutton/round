@@ -1,1 +1,1 @@
-"""Treadle's effects: they carry out what the core decided and report what happened."""
+"""Effects: the disk, git, locks and the environment. Decisions live in treadle.core."""
