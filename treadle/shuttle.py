@@ -195,7 +195,7 @@ def _check_kept(path: Path, expected: object, what: str) -> None:
     try:
         actual = sha256_file(path)
     except OSError as error:
-        raise RecordRefused(KEPT_FILE_UNUSABLE, f"the kept {what} could not be read: {type(error).__name__}")
+        raise RecordRefused(KEPT_FILE_UNUSABLE, f"the kept {what} could not be read: {type(error).__name__}") from error
     if actual != expected:
         raise RecordRefused(HASH_MISMATCH, f"the kept {what}'s hash is not the record's")
 
@@ -218,12 +218,14 @@ def read_record(path: Path) -> Result:
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (ValueError, OSError) as error:
-        raise RecordRefused(NOT_JSON, f"the record is not valid JSON: {type(error).__name__}")
+        raise RecordRefused(NOT_JSON, f"the record is not valid JSON: {type(error).__name__}") from error
     header = record.get("header") if isinstance(record, dict) else None
     version = header.get("record_version") if isinstance(header, dict) else None
     if type(version) is not int or version != ACCEPTED_RECORD_VERSION:
         raise RecordRefused(UNKNOWN_VERSION, f"record version {version!r}; this module reads {ACCEPTED_RECORD_VERSION}")
-    receipt = record.get("receipt") or {}
+    receipt = record.get("receipt")
+    if not isinstance(receipt, dict):
+        raise RecordRefused(NOT_JSON, "the record has no receipt object")
     ending, execution, executor = receipt.get("ending"), receipt.get("execution"), receipt.get("executor")
     result = Result(
         ending=_pair(ending, "ending") or "unreadable",
@@ -257,9 +259,10 @@ def read_record(path: Path) -> Result:
     if result.statement_state == "right_shape" and isinstance(location, str):
         result.statement_path = Path(location)
         _check_kept(result.statement_path, result.statement_sha256, "statement")
-        if result.statement_path.stat().st_size > STATEMENT_CAP:
+        with result.statement_path.open("rb") as handle:
+            data = handle.read(STATEMENT_CAP + 1)
+        if len(data) > STATEMENT_CAP:
             raise RecordRefused(KEPT_FILE_UNUSABLE, "the kept statement is too large")
-        data = result.statement_path.read_bytes()
         if hashlib.sha256(data).hexdigest() != result.statement_sha256:
             raise RecordRefused(HASH_MISMATCH, "the kept statement's hash is not the record's")
         try:
@@ -277,6 +280,9 @@ def run(call: Call, shuttle: Path, documents: Path, cap_seconds: float = CALL_CA
     `read_record`, which can raise `RecordRefused`.
     """
     document = build_document(call)
+    record = call.records / f"{call.request_id}.outcome.json"
+    if os.path.lexists(record):
+        raise ValueError(f"a record for request {call.request_id!r} is already there; a request id is used once")
     documents.mkdir(parents=True, exist_ok=True)
     document_file = documents / f"{call.request_id}.json"
     document_file.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
@@ -299,7 +305,6 @@ def run(call: Call, shuttle: Path, documents: Path, cap_seconds: float = CALL_CA
             pass
         process.communicate()
         return Result(ending="no_record", reason_text=f"Shuttle did not return within {cap_seconds:g} seconds")
-    record = call.records / f"{call.request_id}.outcome.json"
     if not record.is_file():
         line = stderr.strip().splitlines()[0] if stderr.strip() else "no output"
         return Result(ending="no_record", reason_text=line[:300])

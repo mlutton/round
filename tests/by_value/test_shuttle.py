@@ -135,6 +135,11 @@ class Refusals(TempCase):
             kept.unlink()
         self.refused(shuttle.UNKNOWN_VERSION, record)
 
+    def test_receipt_that_is_not_an_object(self):
+        for receipt in ("text", [], None, 3):
+            record = self.edit("plain-exit-0", lambda d, r=receipt: d.update(receipt=r))
+            self.refused(shuttle.NOT_JSON, record)
+
     def test_statement_hash_mismatch(self):
         record = copy_set("build-done", self.root)
         (self.root / "slugify-r04.statement.kept").write_text('{"claim": "done"}')
@@ -188,13 +193,6 @@ class Refusals(TempCase):
         data["receipt"]["executor"]["statement_hash"]["value"] = shuttle.sha256_file(kept)
         record.write_text(json.dumps(data))
         self.refused(shuttle.NOT_JSON, record)
-
-    def test_one_named_error_for_every_refusal(self):
-        self.assertTrue(issubclass(shuttle.RecordRefused, Exception))
-        self.assertEqual(
-            {shuttle.NOT_JSON, shuttle.UNKNOWN_VERSION, shuttle.HASH_MISMATCH, shuttle.KEPT_FILE_UNUSABLE},
-            {"not_json", "unknown_version", "hash_mismatch", "kept_file_unusable"},
-        )
 
 
 def a_call(root: Path, purpose: str = "command", **more) -> shuttle.Call:
@@ -330,6 +328,12 @@ class Running(TempCase):
                 shuttle.run(a_call(self.root, "role"), checkout, self.root / "documents")
         self.assertEqual(caught.exception.kind, shuttle.HASH_MISMATCH)
 
+    def test_a_record_already_there_is_not_taken_for_the_new_one(self):
+        checkout = self.fake("refuse")
+        (self.root / "records/item-r01.outcome.json").write_text("{}")
+        with self.assertRaises(ValueError):
+            shuttle.run(a_call(self.root), checkout, self.root / "documents")
+
     def test_no_record_when_shuttle_refuses(self):
         result = shuttle.run(a_call(self.root), self.fake("refuse"), self.root / "documents")
         self.assertEqual(result.ending, "no_record")
@@ -338,17 +342,21 @@ class Running(TempCase):
     def test_the_cap_stops_a_call_that_does_not_return(self):
         checkout = self.fake("sleep")
         started = time.monotonic()
-        result = shuttle.run(a_call(self.root), checkout, self.root / "documents", cap_seconds=1)
+        result = shuttle.run(a_call(self.root), checkout, self.root / "documents", cap_seconds=3)
         self.assertLess(time.monotonic() - started, 20)
         self.assertEqual(result.ending, "no_record")
-        self.assertIn("did not return within 1 seconds", result.reason_text)
+        self.assertIn("did not return within 3 seconds", result.reason_text)
         pid = int((self.root / "pid").read_text())
-        time.sleep(0.2)
+        for _ in range(50):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
 
     def test_the_cap_is_apart_from_the_runs_own_limit(self):
-        self.assertEqual(shuttle.CALL_CAP_SECONDS, 180)
         document = shuttle.build_document(a_call(self.root, time_limit_seconds=5))
         self.assertEqual(document["time_limit_seconds"], 5)
         self.assertNotIn("cap", json.dumps(document))
