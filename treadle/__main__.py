@@ -4,7 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from treadle import place, schema
+from treadle import place
+from treadle.shell import schema
 from treadle.core import shapes
 
 USAGE = (

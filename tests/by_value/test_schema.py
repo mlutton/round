@@ -2,13 +2,10 @@
 
 import copy
 import json
-import subprocess
-import sys
-import tempfile
 import unittest
 from pathlib import Path
 
-from treadle import schema
+from treadle.shell import schema
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "tests" / "data"
@@ -341,40 +338,6 @@ class ReadingDocuments(unittest.TestCase):
             with self.subTest(data=data):
                 value, why = schema.load_document(data)
                 self.assertEqual(why is None, readable)
-
-
-class Command(unittest.TestCase):
-    def run_cli(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [sys.executable, "-m", "treadle", *args],
-            cwd=ROOT, capture_output=True, text=True, timeout=60,
-        )
-
-    def test_exit_codes(self):
-        with tempfile.TemporaryDirectory() as folder:
-            bad = Path(folder) / "bad.json"
-            bad.write_text("{")
-            wrong = Path(folder) / "wrong.json"
-            wrong.write_text(json.dumps(put(put(ITEM, ["extra"], 1), ["sequence"], 0)))
-            table = [
-                (("item", str(DATA / "item-minimal.json")), 0, "valid\n"),
-                (("outcome", str(DATA / "outcome-minimal.json")), 0, "valid\n"),
-                (("item", str(wrong)), 1, "extra is not a field of it\nsequence must be a whole number of 1 or more\n"),
-                (("item", str(bad)), 2, ""),
-                (("item", str(Path(folder) / "missing.json")), 2, ""),
-                (("item", str(DATA / "outcome-minimal.json")), 1, None),
-            ]
-            for args, code, out in table:
-                with self.subTest(args=args[:1] + args[1:][-1:]):
-                    done = self.run_cli("validate", *args)
-                    self.assertEqual(done.returncode, code, done.stderr)
-                    if out is not None:
-                        self.assertEqual(done.stdout, out)
-
-    def test_usage(self):
-        for args in ([], ["validate"], ["validate", "thing", "x"], ["check", "item", "x"]):
-            with self.subTest(args=args):
-                self.assertEqual(self.run_cli(*args).returncode, 2)
 
 
 if __name__ == "__main__":

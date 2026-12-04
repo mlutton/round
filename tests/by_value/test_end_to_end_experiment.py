@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 
 import pick  # noqa: E402
 import shuttle_link  # noqa: E402
-from treadle import schema  # noqa: E402
+from treadle.shell import schema  # noqa: E402
 
 SAMPLE = json.loads((FOLDER / "sample/item.json").read_text())
 

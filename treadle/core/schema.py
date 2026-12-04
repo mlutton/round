@@ -1,6 +1,6 @@
 """The one parser: read a shape held as data and judge a document against it.
 
-A shape is a JSON file under `treadle/data/`. This module holds no copy of any shape, so a second
+A shape is a JSON file under `treadle/data/`, read by `treadle/shell/schema.py`. This module holds no copy of any shape, so a second
 program that reads the same file judges the same way. Judging looks at the form of a document
 and never at what it means: it does not rewrite, complete or tidy anything.
 
@@ -35,12 +35,9 @@ the order of the shape, each naming the field.
 import json
 import re
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any
 
-DATA = Path(__file__).parent / "data"
-
-
+# The data file of each shape, by name. Reading it is the shell's (`treadle/shell/schema.py`).
 SHAPE_FILES = {
     "item": "item.json",
     "outcome": "outcome.json",
@@ -49,13 +46,6 @@ SHAPE_FILES = {
     "item/1": "item-1.json",
     "outcome/1": "outcome-1.json",
 }
-
-
-def load_schema(name: str) -> dict[str, Any]:
-    """The shape named `item`, `outcome` (both version 0) or `item/1`, `outcome/1`, from its data file."""
-    if name not in SHAPE_FILES:
-        raise ValueError(f"unknown shape {name!r}; the shapes are {sorted(SHAPE_FILES)}")
-    return json.loads((DATA / SHAPE_FILES[name]).read_text(encoding="utf-8"))
 
 
 def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

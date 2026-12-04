@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from treadle import schema
+from treadle.shell import schema
 
 
 def make_place(item_file: Path, folder: Path) -> str:

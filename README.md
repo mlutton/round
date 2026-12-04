@@ -15,7 +15,8 @@ version 0 and will change.
 
 - `treadle/data/item-1.json` and `treadle/data/outcome-1.json`: the two shapes at version 1, held as data. A step is a command or a role's work; a place is exactly one of a fixture, a repository with a starting commit, or an earlier outcome. `item.json` and `outcome.json` are version 0, kept for the code that still reads them.
 - `treadle/core/shapes.py`: which version judges a document (by its `schema` field; the latest when it says nothing known).
-- `treadle/schema.py`: the one parser that reads those files and judges a document against one.
+- `treadle/core/schema.py` and `treadle/shell/schema.py`: the one parser that reads those files and judges a document against one. The core reads a document's bytes and judges it, on values; the shell reads a shape's data file.
+- `treadle/core/commands.py` and `treadle/shell/commands.py`: the `{support}` placeholder in an item's commands. The core replaces it; the shell makes the path absolute.
 - `treadle/core/shuttle.py` and `treadle/shell/shuttle.py`: the one place that builds Shuttle requests and reads Shuttle's records. The core decides, as plain functions on values: what a request holds, how long to wait for a call, what a record and the files it keeps must be, and every refusal. It reads record version 12 and writes input version 1, and raises one error, `RecordRefused`, with a `kind`, for a record that is missing, not JSON, of an unknown version or of the wrong shape, or a kept file that is unusable or whose hash is not the record's. The shell carries out the effects: it writes the request, starts Shuttle, stops it past the cap (a request to stop first, then force) and reads each file once.
 - A command that says whether a file has the shape:
 
@@ -40,6 +41,12 @@ python3 -m treadle place <item file> <folder>
 
 The destination folder must not exist. The example items and fixtures are in
 `samples/`.
+
+## Where a decision goes and where an effect goes
+
+A decision goes in `treadle/core/`: a plain function on values that returns a value, a named refusal or a plan of effects, and touches no disk, git, process, lock, environment or clock. An effect goes in `treadle/shell/`: it carries a plan out, reports what happened and decides nothing the core could decide. Test every decision and refusal in the core on values, with no folder made and no process started; test effects in the shell on real disk, a few.
+
+`tests/by_value/test_the_core_has_no_effects.py` holds the core to this by reading its source. A core module may import only the standard library modules on the one allow-list at the top of that file, and other core modules; it may not import the shell, or mention `open`, `print`, `input` and a few other built-ins. A new import fails until it is added to the list. There is no list of exceptions. `treadle/place.py` is the one module still outside the layout.
 
 ## The ledger
 

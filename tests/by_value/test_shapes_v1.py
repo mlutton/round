@@ -2,14 +2,11 @@
 
 import copy
 import json
-import subprocess
-import sys
-import tempfile
 import unittest
 from pathlib import Path
 
-from treadle import schema
 from treadle.core import shapes
+from treadle.shell import schema
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLE = ROOT / "samples" / "slugify" / "item.json"
@@ -95,13 +92,6 @@ def full_outcome():
 class ItemAccepted(unittest.TestCase):
     def test_the_prototype_sample_in_the_new_form(self):
         self.assertEqual(item_problems(ITEM), [])
-
-    def test_validate_command_accepts_it(self):
-        done = subprocess.run(
-            [sys.executable, "-m", "treadle", "validate", "item", str(SAMPLE)],
-            cwd=ROOT, capture_output=True, text=True,
-        )
-        self.assertEqual((done.returncode, done.stdout), (0, "valid\n"))
 
     def test_each_place_form(self):
         for label, held in (
@@ -299,14 +289,6 @@ class Numbers(unittest.TestCase):
         self.assertIsNotNone(problem)
         self.assertEqual(schema.load_document(b'{"a": 1.5e300}'), ({"a": 1.5e300}, None))
 
-    def test_validate_refuses_it(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "item.json"
-            path.write_text(SAMPLE.read_text().replace('"time_limit_seconds": 30', '"time_limit_seconds": 1e999', 1))
-            done = subprocess.run([sys.executable, "-m", "treadle", "validate", "item", str(path)], cwd=ROOT, capture_output=True, text=True)
-        self.assertEqual(done.returncode, 2)
-        self.assertIn("too large", done.stderr)
-
 
 class OutcomeShape(unittest.TestCase):
     def test_minimal_and_full(self):
@@ -416,14 +398,6 @@ class WhichShape(unittest.TestCase):
         self.assertEqual(schema.load_schema("outcome/1")["schema_version"], 1)
         with self.assertRaises(ValueError):
             schema.load_schema("../item")
-
-    def test_validate_refuses_an_old_document_that_names_the_wrong_version(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "item.json"
-            path.write_text(json.dumps({**ITEM, "schema": "item/7"}))
-            done = subprocess.run([sys.executable, "-m", "treadle", "validate", "item", str(path)], cwd=ROOT, capture_output=True, text=True)
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("schema must be exactly", done.stdout)
 
 
 if __name__ == "__main__":

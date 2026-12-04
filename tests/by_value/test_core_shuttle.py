@@ -13,7 +13,6 @@ This file reads those bytes once, at import, and hands them to the core as value
 bytes, and each kept file's bytes fed to a `Reading` as the shell would feed them.
 """
 
-import ast
 import json
 import sys
 import unittest
@@ -401,22 +400,6 @@ class TheCap(unittest.TestCase):
         self.assertEqual((result.ending, result.stopped_by_cap, result.reason_text), ("no_record", False, "shuttle: refused for a reason"))
         self.assertEqual(core.no_record(False, False, 3, "  \n").reason_text, "no output")
         self.assertEqual(len(core.no_record(False, False, 3, "x" * 1000).reason_text), 300)
-
-
-class TheCoreReachesNothingOutside(unittest.TestCase):
-    ALLOWED = {"hashlib", "json", "re", "dataclasses"}
-
-    def test_imports_and_calls(self):
-        tree = ast.parse((ROOT / "treadle/core/shuttle.py").read_text())
-        imported = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                imported |= {a.name.split(".")[0] for a in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                imported.add((node.module or "").split(".")[0])
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                self.assertNotIn(node.func.id, {"open", "print", "input", "exec", "eval", "__import__"})
-        self.assertLessEqual(imported, self.ALLOWED)
 
 
 if __name__ == "__main__":
