@@ -38,3 +38,15 @@ python3 -m treadle place <item file> <folder>
 
 The destination folder must not exist. The example items and fixtures are in
 `samples/`.
+
+## The ledger
+
+`treadle/ledger.py` is the one way Treadle writes or reads its record of picks.
+It is a private git repository named by the `TREADLE_LEDGER` setting, with a
+state folder named by `TREADLE_STATE`; Treadle refuses to go on without both,
+and refuses either one inside the repository worked on, inside Treadle's
+checkout, inside another git working folder, or inside the other. Each pick has
+one folder: the item (written once), an append-only file of state lines, the
+outcome (written once) and one file per ruling. Each write is one commit, made
+under a lock; a failed commit raises and the folder is put back to the last
+commit. Nothing is pushed. Only pointers and hashes belong in it, never source.
