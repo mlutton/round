@@ -1,27 +1,21 @@
 """Working clones and places on disk: the effects of the decisions in `treadle.core.place`.
 
-This module resolves paths, runs git (isolated from the caller's global config and hooks), makes and removes folders, and reports. It decides nothing the core could decide.
-Removal works on one open descriptor of the `places/` folder, opened without following a link;
-every look, unlink and removal is relative to it, so it cannot leave that folder even if the
-folder's path is swapped meanwhile. A link is unlinked as itself, never followed, and a folder
-on another device or another mount (a bind mount has the same device, so the mount id is
-compared too) is never entered. A folder is pinned before it is emptied; if something renames
-it out of the place after that, it is still emptied (and made writable) where it now is, since
-the work follows the pinned folder, never a path. It then holds only what was in the place when
-it was pinned, and no link is followed.
+This module runs git (isolated from the caller's global config and hooks) and reports. Everything it
+does under the state folder (open, make, list, remove) goes through `treadle.shell.state_folder`; it
+decides nothing the core could decide.
 """
 
-import errno
 import os
 import shutil
-import stat
 import subprocess
 import tempfile
 from collections.abc import Collection, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from treadle.core import place as core
+from treadle.shell import state_folder
 
 
 class PlaceError(Exception):
@@ -36,6 +30,17 @@ def _ok(result):
     if isinstance(result, core.Refusal):
         raise PlaceError(result)
     return result
+
+
+@contextmanager
+def _place_errors():
+    """The state folder's refusals, as this module's own error (a folder that cannot be opened keeps its place name)."""
+    try:
+        yield
+    except state_folder.StateFolderError as error:
+        refusal = error.refusal
+        code = "cannot_open_places" if refusal.code == "cannot_open" else refusal.code
+        raise PlaceError(core.Refusal(refusal.kind, code, refusal.message)) from error
 
 
 def _git(cwd: str | Path, *args: str, extra: Mapping[str, str] | None = None) -> str:
@@ -68,48 +73,20 @@ def _git_succeeds(cwd: str | Path, *args: str) -> bool:
     return True
 
 
-def _kind(path: Path) -> str:
-    """What is at a path, without following a link: missing, folder, link or other."""
-    if path.is_symlink():
-        return "link"
-    if not os.path.lexists(path):
-        return "missing"
-    return "folder" if path.is_dir() else "other"
-
-
-def _real(path: Path) -> Path:
-    """A path made absolute once at entry: git runs in other folders, so a relative path would mislead it."""
-    return Path(os.path.realpath(path))
-
-
-def _folder(state: Path, name: str) -> Path:
-    """The state folder's own `clones` or `places` folder, made if missing, and never a link."""
-    path = state / name
-    kind = _kind(path)
-    if kind == "missing":
-        path.mkdir(exist_ok=True)  # another process may have made it first
-    elif kind != "folder":
-        raise PlaceError(core._refuse(core.UNSAFE, "not_a_folder", f"{path} must be a real folder, not a {kind}"))
-    return path
-
-
 # Working clones
 
 
 def ensure_clone(state: Path, repository: str) -> Path:
     """The bare working clone for a repository form, made empty if it is new."""
     relative = _ok(core.clone_folder(repository))
-    state = _real(state)
-    path = state
-    for part in relative.split("/")[:-1]:
-        path = _folder(path, part)
-    clone = path / relative.rsplit("/", 1)[1]
-    kind = _kind(clone)
-    if kind == "missing":
-        clone.mkdir(exist_ok=True)
+    with _place_errors():
+        with state_folder.open_state(state) as root:
+            *parents, name = relative.split("/")
+            with root.descend_path("/".join(parents)) as parent:
+                made = parent.make_child(name)  # a link or a file in the way is refused
+                clone = parent.place(name)
+    if made:
         _git(clone, *core.init_clone_args())  # safe to repeat if another process got here too
-    elif kind != "folder":
-        raise PlaceError(core._refuse(core.UNSAFE, "not_a_folder", f"{clone} must be a real folder, not a {kind}"))
     return clone
 
 
@@ -128,22 +105,21 @@ def snapshot_fixture(clone: Path, fixture: Path) -> str:
     The same files always give the same commit. The commit is kept under a reference named by
     its own id. The fixture is read in place, never changed.
     """
-    fixture = _real(fixture)
-    scratch = Path(tempfile.mkdtemp(prefix="index-", dir=clone))  # its own name: runs do not share an index
-    index = scratch / "index"
-    env = {
-        **core.FIXTURE_ENVIRONMENT,
-        "GIT_INDEX_FILE": str(index),
-        "GIT_WORK_TREE": str(fixture),
-    }
-    try:
-        _git(clone, "-c", "core.bare=false", "add", "--force", "--all", extra=env)
-        tree = _git(clone, "write-tree", extra=env)
-        commit = _git(clone, "commit-tree", tree, "-m", core.FIXTURE_MESSAGE, extra=env)
-    finally:
-        if os.path.lexists(index):
-            os.remove(index)
-        os.rmdir(scratch)
+    fixture = state_folder.real_path(fixture)
+    with _place_errors():
+        with state_folder.Folder.open_at(clone) as held:
+            scratch = held.make_scratch("index-")  # its own name: runs do not share an index
+            try:
+                env = {
+                    **core.FIXTURE_ENVIRONMENT,
+                    "GIT_INDEX_FILE": str(held.place(scratch) / "index"),
+                    "GIT_WORK_TREE": str(fixture),
+                }
+                _git(clone, "-c", "core.bare=false", "add", "--force", "--all", extra=env)
+                tree = _git(clone, "write-tree", extra=env)
+                commit = _git(clone, "commit-tree", tree, "-m", core.FIXTURE_MESSAGE, extra=env)
+            finally:
+                held.remove(scratch)
     _git(clone, "update-ref", _ok(core.start_reference(commit)), commit)
     return commit
 
@@ -156,12 +132,12 @@ def make_place(state: Path, clone: Path, place_id: str, commit: str) -> Path:
 
     The place shows no reference, and no commit that is not an ancestor of this one.
     """
-    state, clone = _real(state), _real(clone)
+    clone = state_folder.real_path(clone)
     _ok(core.check_place_id(place_id))
-    os.close(_open_places(state))  # made if missing, never a link
-    folder = state / core.PLACES / place_id
-    commands = _ok(core.place_commands(str(clone), commit))
-    folder.mkdir()  # fails if the place exists: a place is never reused
+    with _open_places(state) as places:  # made if missing, never a link
+        folder = places.place(place_id)
+        commands = _ok(core.place_commands(str(clone), commit))
+        places.make(place_id)  # fails if the place exists: a place is never reused
     try:
         for command in commands:
             _git(folder, *command)
@@ -183,14 +159,14 @@ def first_place(state: Path, place_id: str, place: Mapping, items: Path, outcome
     commit is fetched into its clone from `remote` (the repository's own remote when not given)
     if the clone does not hold it. An earlier outcome's closing commit must already be in the clone.
     """
-    state, items = _real(state), _real(items)
+    items = state_folder.real_path(items)
     source = _ok(core.source_of(place, outcome_repository))
     clone = ensure_clone(state, source.repository)
     if source.fixture is not None:
         fixture = items
         for segment in source.fixture.split("/"):  # a link at any segment is refused, not only the last
             fixture = fixture / segment
-            if _kind(fixture) != "folder":
+            if state_folder.kind_of(fixture) != "folder":
                 raise PlaceError(core._refuse(core.FORM, "fixture_not_a_folder", f"fixture is not a plain folder (a link or missing): {fixture}"))
         commit = snapshot_fixture(clone, fixture)
     else:
@@ -210,11 +186,10 @@ def keep_closing(state: Path, repository: str, place_id: str, run_id: str, closi
     reference is then read back and must lead to that commit; if not, nothing goes on. Returns the
     reference's name.
     """
-    state = _real(state)
     clone = ensure_clone(state, repository)
     _ok(core.check_place_id(place_id))
-    os.close(_open_places(state))  # places must be a real folder, not a link
-    place = state / core.PLACES / place_id
+    with _open_places(state) as places:  # places must be a real folder, not a link
+        place = places.place(place_id)
     args = _ok(core.fetch_closing_args(str(place), run_id, closing))
     reference = _ok(core.run_reference(run_id))
     existing = _git(clone, "for-each-ref", "--format=%(objectname)", reference) or None
@@ -231,7 +206,6 @@ def keep_closing(state: Path, repository: str, place_id: str, run_id: str, closi
 
 def next_place(state: Path, repository: str, place_id: str, closing: str) -> Path:
     """The place for the next run: init and a fetch of the closing commit, from the clone."""
-    state = _real(state)
     clone = ensure_clone(state, repository)
     if not has_commit(clone, closing):
         raise PlaceError(core._refuse(core.MISMATCH, "closing_commit_missing", f"the clone does not hold {closing}"))
@@ -241,84 +215,24 @@ def next_place(state: Path, repository: str, place_id: str, closing: str) -> Pat
 # Removal
 
 
-def _open_places(state: Path) -> int:
-    """Open the state folder's `places/` folder (made if missing) without following a link; return its descriptor."""
-    path = str(state / core.PLACES)
-    try:
-        state_fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            try:
-                os.mkdir(core.PLACES, dir_fd=state_fd)
-            except FileExistsError:
-                pass
-            return os.open(core.PLACES, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=state_fd)
-        finally:
-            os.close(state_fd)
-    except OSError as error:
-        raise PlaceError(core.open_failure(path, errno.errorcode.get(error.errno or 0), error.strerror or str(error))) from error
+def _open_places(state: Path) -> state_folder.Folder:
+    """The state folder's `places/` folder (made if missing) as an open folder; never a link."""
+    with _place_errors():
+        with state_folder.open_state(state) as root:
+            return root.descend(core.PLACES)
 
 
-def _kind_of(mode: int) -> str:
-    return "folder" if stat.S_ISDIR(mode) else "link" if stat.S_ISLNK(mode) else "other"
-
-
-def _mount_id(fd: int) -> int | None:
-    """The mount a descriptor's file is on, from /proc; None if it cannot be read."""
-    try:
-        with open(f"/proc/self/fdinfo/{fd}", encoding="utf-8") as handle:
-            return core.parse_mount_id(handle.read())
-    except OSError:
-        return None
-
-
-def _remove_entry(parent_fd: int, name: str, root: tuple[int, int | None]) -> None:
-    """Remove one entry relative to an open folder. Never follows a link; never enters another device or mount."""
-    seen = os.lstat(name, dir_fd=parent_fd)
-    kind = _kind_of(seen.st_mode)
-    if kind != "folder" and _ok(core.plan_entry(kind, seen.st_dev, root[0], None, root[1])) == "unlink":
-        os.unlink(name, dir_fd=parent_fd)  # a link or file is removed as itself
-        return
-    pin = os.open(name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)  # opens whatever its mode
-    try:
-        now = os.fstat(pin)
-        if (now.st_dev, now.st_ino) != (seen.st_dev, seen.st_ino):
-            raise PlaceError(core._refuse(core.UNSAFE, "swapped", f"{name} changed while it was being removed"))
-        _ok(core.plan_entry("folder", now.st_dev, root[0], _mount_id(pin), root[1]))
-        if now.st_mode & 0o700 != 0o700:
-            os.chmod(f"/proc/self/fd/{pin}", now.st_mode | 0o700)  # a read-only folder: made writable through the pinned folder
-        fd = os.open(f"/proc/self/fd/{pin}", os.O_RDONLY | os.O_DIRECTORY)
-    finally:
-        os.close(pin)
-    try:
-        for child in os.listdir(fd):
-            _remove_entry(fd, child, root)
-    finally:
-        os.close(fd)
-    os.rmdir(name, dir_fd=parent_fd)
-
-
-def _remove_in(places_fd: int, name: str) -> None:
+def _remove_in(places: state_folder.Folder, name: str) -> None:
     """Remove one named entry of the open places folder; any failure is a PlaceError."""
     _ok(core.check_place_id(name))
-    try:
-        kind = "missing"
-        try:
-            kind = _kind_of(os.lstat(name, dir_fd=places_fd).st_mode)
-        except FileNotFoundError:
-            pass
-        _ok(core.plan_removal(name, kind))
-        _remove_entry(places_fd, name, (os.fstat(places_fd).st_dev, _mount_id(places_fd)))
-    except (OSError, RecursionError) as error:
-        raise PlaceError(core._refuse(core.FAILED, "not_removed", f"{name} could not be removed: {error}")) from error
+    with _place_errors():
+        places.remove(name)
 
 
 def remove_place(state: Path, place_id: str) -> None:
     """Remove one place. It stays inside `places/`, and a link is unlinked, never followed."""
-    places_fd = _open_places(_real(state))
-    try:
-        _remove_in(places_fd, place_id)
-    finally:
-        os.close(places_fd)
+    with _open_places(state) as places:
+        _remove_in(places, place_id)
 
 
 @dataclass(frozen=True)
@@ -333,20 +247,18 @@ def sweep(state: Path, keep: Collection[str]) -> SweepReport:
 
     Which places belong to which pick is the run ticket's to tie; this removes what it is not told to keep.
     """
-    places_fd = _open_places(_real(state))
-    try:
-        entries = [(name, _kind_of(os.lstat(name, dir_fd=places_fd).st_mode)) for name in os.listdir(places_fd)]
+    with _open_places(state) as places:
+        with _place_errors():
+            entries = places.entries()
         plan = core.plan_sweep(entries, keep)
         removed, failed = [], []
         for removal in plan.remove:
             try:
-                _remove_in(places_fd, removal.name)
+                _remove_in(places, removal.name)
                 removed.append(removal.name)
             except PlaceError as error:
                 failed.append((removal.name, error.refusal.message))
         return SweepReport(tuple(removed), plan.left, tuple(failed))
-    finally:
-        os.close(places_fd)
 
 
 # The first command: a place from an item's fixture
@@ -354,12 +266,12 @@ def sweep(state: Path, keep: Collection[str]) -> SweepReport:
 
 def make_fixture_place(fixture: Path, folder: Path) -> str:
     """Make a place at `folder` from a fixture folder and return its base commit (the `place` command)."""
-    if os.path.lexists(folder):
+    if state_folder.kind_of(folder) != "missing":
         raise FileExistsError(f"place already exists: {folder}")
-    fixture = fixture.resolve()
-    if not fixture.is_dir():
+    fixture = state_folder.real_path(fixture)
+    if state_folder.kind_of(fixture) != "folder":
         raise ValueError(f"fixture is not a folder: {fixture}")
-    if folder.resolve().is_relative_to(fixture):
+    if state_folder.real_path(folder).is_relative_to(fixture):
         raise ValueError("place must be outside the fixture")
     with tempfile.TemporaryDirectory() as scratch:
         clone = Path(scratch) / "clone.git"

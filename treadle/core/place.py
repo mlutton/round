@@ -21,7 +21,7 @@ import re
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
-from treadle.core import ledger
+from treadle.core import ledger, state_folder
 
 FORM, UNSAFE, MISMATCH, FAILED = "form", "unsafe", "mismatch", "failed"
 
@@ -55,12 +55,7 @@ GIT_OPTIONS = (
 git_environment = ledger.git_environment  # the caller's GIT_ variables dropped, git's own config off
 
 
-@dataclass(frozen=True)
-class Refusal:
-    kind: str
-    code: str
-    message: str
-
+Refusal = state_folder.Refusal  # one refusal type for the state folder and for places
 
 def _refuse(kind: str, code: str, message: str) -> Refusal:
     return Refusal(kind, code, ledger.one_line(message))
@@ -218,10 +213,7 @@ def git_failure(command: str, stderr: str) -> Refusal:
 # Removal
 
 
-@dataclass(frozen=True)
-class Removal:
-    name: str
-    action: str  # "tree": a real folder, removed entry by entry; "unlink": a link or file, removed itself
+Removal = state_folder.Removal
 
 
 def plan_removal(name: object, kind: str) -> Removal | Refusal:
@@ -233,37 +225,11 @@ def plan_removal(name: object, kind: str) -> Removal | Refusal:
     refusal = check_place_id(name)
     if refusal:
         return refusal
-    if kind == "missing":
-        return _refuse(UNSAFE, "not_there", f"{name} is not there")
-    return Removal(str(name), "tree" if kind == "folder" else "unlink")
+    return state_folder.plan_removal(name, kind)
 
 
-def parse_mount_id(fdinfo: str) -> int | None:
-    """The `mnt_id` line of a descriptor's /proc fdinfo text, or None when it is not there."""
-    for line in fdinfo.splitlines():
-        name, _, value = line.partition(":")
-        if name == "mnt_id" and value.strip().isdigit():
-            return int(value)
-    return None
-
-
-def plan_entry(
-    kind: str, device: int, places_device: int, mount_id: int | None, places_mount_id: int | None
-) -> str | Refusal:
-    """What to do with an entry met while removing a place: "descend" into a folder, or "unlink" anything else.
-
-    A folder on another device, or on another mount (a bind mount has the same device), is never
-    entered. If a mount id could not be read, the folder is not entered either.
-    """
-    if kind != "folder":
-        return "unlink"
-    if device != places_device:
-        return _refuse(UNSAFE, "other_device", "a folder on another device is inside the place; it is not entered")
-    if mount_id is None or places_mount_id is None:
-        return _refuse(UNSAFE, "mount_unknown", "the mount of a folder inside the place could not be read; it is not entered")
-    if mount_id != places_mount_id:
-        return _refuse(UNSAFE, "other_mount", "a folder on another mount is inside the place; it is not entered")
-    return "descend"
+parse_mount_id = state_folder.parse_mount_id  # decided with the state folder's removal
+plan_entry = state_folder.plan_entry
 
 
 def open_failure(path: str, errno_name: str | None, why: str) -> Refusal:

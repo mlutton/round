@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from treadle.core import ledger as core
+from treadle.shell import state_folder
 from treadle.core.ledger import (  # noqa: F401  (part of what this module offers)
     FORMS,
     LEDGER_SETTING,
@@ -116,19 +117,19 @@ def check_locations(
     git_ceiling, like git's own ceiling, stops the search for one above that folder.
     """
     if checkout is None:
-        checkout = Path(__file__).resolve().parents[2]
-    ledger_real = os.path.realpath(settings.ledger)
-    state_real = os.path.realpath(settings.state)
-    ceiling = None if git_ceiling is None else os.path.realpath(git_ceiling)
-    forbidden = [("Treadle's checkout", os.path.realpath(checkout))]
-    forbidden += [("the worked-on repository", os.path.realpath(p)) for p in worked_on]
+        checkout = state_folder.real_path(__file__).parents[2]
+    ledger_real = str(state_folder.real_path(settings.ledger))
+    state_real = str(state_folder.real_path(settings.state))
+    ceiling = None if git_ceiling is None else str(state_folder.real_path(git_ceiling))
+    forbidden = [("Treadle's checkout", str(state_folder.real_path(checkout)))]
+    forbidden += [("the worked-on repository", str(state_folder.real_path(p))) for p in worked_on]
     facts = core.LocationFacts(
         ledger=str(settings.ledger),
         state=str(settings.state),
         ledger_real=ledger_real,
         state_real=state_real,
-        state_is_folder=os.path.isdir(state_real),
-        ledger_parent_is_folder=os.path.isdir(os.path.dirname(ledger_real)),
+        state_is_folder=state_folder.is_folder(state_real),
+        ledger_parent_is_folder=state_folder.is_folder(os.path.dirname(ledger_real)),
         forbidden=tuple(forbidden),
         git_holders=frozenset(
             c
@@ -143,16 +144,7 @@ def check_locations(
 def _is_git_folder(folder: str) -> bool:
     """Does git itself recognise folder/.git (a repository folder or a link to one)?"""
     dot_git = os.path.join(folder, ".git")
-    return os.path.lexists(dot_git) and _run_git(folder, "rev-parse", "--resolve-git-dir", dot_git).returncode == 0
-
-
-def _kind(path: Path) -> str:
-    """What is at a path, without following a link: missing, folder, link or other."""
-    if path.is_symlink():
-        return "link"
-    if not os.path.lexists(path):
-        return "missing"
-    return "folder" if path.is_dir() else "other"
+    return state_folder.kind_of(dot_git) != "missing" and _run_git(folder, "rev-parse", "--resolve-git-dir", dot_git).returncode == 0
 
 
 def _read_marker(folder: Path) -> str | None:
@@ -208,7 +200,7 @@ class Ledger:
         ledger = cls(path)
         path.mkdir(exist_ok=True)
         with ledger._locked():  # a lock on the folder itself: it makes no file in a folder we may refuse
-            git_kind = _kind(path / ".git")
+            git_kind = state_folder.kind_of(path / ".git")
             entries = [p.name for p in path.iterdir()]
             has_head = git_kind == "folder" and ledger._succeeds("rev-parse", "--verify", "--quiet", "HEAD")
             plan = _ok(core.plan_open(git_kind, entries, _read_marker(path), has_head, settings.ledger))
@@ -246,13 +238,13 @@ class Ledger:
         """Put picks/ back to the last commit. Which of picks/ may be touched is decided in core."""
         picks = self.path / core.PICKS
         committed = self._git("ls-tree", "HEAD", "--", core.PICKS)
-        restore_tree = _ok(core.check_picks(_kind(picks), committed))
-        real_picks = os.path.realpath(picks)
+        restore_tree = _ok(core.check_picks(state_folder.kind_of(picks), committed))
+        real_picks = str(state_folder.real_path(picks))
         self._git("reset", "--quiet")  # the index only; the folder's files are not touched
         if restore_tree:
             self._git("restore", "--source=HEAD", "--worktree", "--", core.PICKS)
         untracked = [
-            (name, os.path.realpath((self.path / name).parent))
+            (name, str(state_folder.real_path((self.path / name).parent)))
             for name in self._git("ls-files", "--others", "-z", "--", core.PICKS).split("\0")
             if name
         ]
@@ -379,7 +371,7 @@ class Write:
         _ok(core.check_write_open(self._open))
         check_form("pick", pick)  # before the pick names a path
         folder = self._ledger.path / core.pick_path(pick)
-        kind = _kind(folder)
+        kind = state_folder.kind_of(folder)
         if kind != "folder":
             return core.PickFacts(kind, frozenset(), False, "")
         lines = folder / core.LINES_FILE

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from treadle.core import ledger as ledger_core
 from treadle.core import place as core
-from treadle.shell import place
+from treadle.shell import place, state_folder
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "repo:acme/widget"
@@ -335,7 +335,7 @@ class RemovalSafetyTests(Base):
 
         victim = self.make_victim()
         self.first("p4")
-        real = place._remove_entry
+        real = state_folder._remove_entry
         swapped = []
 
         def swap_then_remove(parent_fd, name, root):
@@ -345,7 +345,7 @@ class RemovalSafetyTests(Base):
                 os.symlink(victim, self.state / "places")
             return real(parent_fd, name, root)
 
-        with mock.patch.object(place, "_remove_entry", swap_then_remove):
+        with mock.patch.object(state_folder, "_remove_entry", swap_then_remove):
             place.remove_place(self.state, "p4")
         self.assertEqual((victim / "p4" / "precious").read_text(), "keep\n")
         self.assertFalse((self.state / "places-moved" / "p4").exists())  # it removed its own place
@@ -357,7 +357,7 @@ class RemovalSafetyTests(Base):
         mnt = self.state / "places" / "p1" / "mnt"
         mnt.mkdir()
         (mnt / "inside").write_text("keep\n")
-        with mock.patch.object(place, patched[0], patched[1](self)):
+        with mock.patch.object(state_folder, patched[0], patched[1](self)):
             with self.assertRaises(place.PlaceError) as caught:
                 place.remove_place(self.state, "p1")
         self.assertIn(expect, caught.exception.refusal.message)
@@ -399,12 +399,12 @@ class RemovalSafetyTests(Base):
         self.assertEqual((mnt / "inside").read_text(), "keep\n")
 
     def test_a_folder_on_another_mount_of_the_same_device_is_not_entered(self):
-        real = place._mount_id
-        self._refuses_mnt(("_mount_id", lambda test: lambda fd: real(fd) + 1 if test._is_mnt(fd) else real(fd)), "another mount")
+        real = state_folder.mount_id
+        self._refuses_mnt(("mount_id", lambda test: lambda fd: real(fd) + 1 if test._is_mnt(fd) else real(fd)), "another mount")
 
     def test_an_unreadable_mount_id_refuses_rather_than_goes_on(self):
-        real = place._mount_id
-        self._refuses_mnt(("_mount_id", lambda test: lambda fd: None if test._is_mnt(fd) else real(fd)), "could not be read")
+        real = state_folder.mount_id
+        self._refuses_mnt(("mount_id", lambda test: lambda fd: None if test._is_mnt(fd) else real(fd)), "could not be read")
 
     def test_a_real_bind_mount_is_not_entered(self):
         import shutil as _shutil
