@@ -65,8 +65,14 @@ class Refusal:
     message: str
 
 
+def one_line(text: str) -> str:
+    """Text shown safely: a newline, a control character or a line separator is written out as an escape."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in text)
+
+
 def _refuse(kind: str, code: str, message: str) -> Refusal:
-    return Refusal(kind, code, message)
+    """A refusal. Its message is one line whatever a path, a name or git's own text holds."""
+    return Refusal(kind, code, one_line(message))
 
 
 # Forms
@@ -125,7 +131,7 @@ class LocationFacts:
     state_is_folder: bool
     ledger_parent_is_folder: bool
     forbidden: tuple[tuple[str, str], ...]  # (what it is, its real path)
-    git_holders: frozenset[str]  # of git_candidates(...), those that hold a .git
+    git_holders: frozenset[str]  # of git_candidates(...), those that hold a working folder git recognises
 
 
 def parents(path: str) -> list[str]:
@@ -143,7 +149,7 @@ def git_candidates(ledger_real: str, state_real: str) -> frozenset[str]:
     return frozenset([*parents(ledger_real), *parents(state_real), state_real])
 
 
-def _inside(path: str, folder: str) -> bool:
+def is_inside(path: str, folder: str) -> bool:
     path, folder = path.rstrip("/") or "/", folder.rstrip("/") or "/"
     return path == folder or folder in parents(path)
 
@@ -161,15 +167,15 @@ def check_locations(facts: LocationFacts) -> Refusal | None:
         return _refuse(SETTINGS, "ledger_parent_missing", f"the ledger's parent is not a folder: {facts.ledger}")
     for what, path in real.items():
         for owner, folder in facts.forbidden:
-            if _inside(path, folder):
+            if is_inside(path, folder):
                 return _refuse(SETTINGS, "inside_forbidden", f"the {what} is inside {owner}: {named[what]}")
         # A ledger may be a git working folder of its own; the state folder may not, nor may what holds either.
         holders = set(parents(path)) | ({path} if what == "state folder" else set())
         if holders & facts.git_holders:
             return _refuse(SETTINGS, "inside_git_folder", f"the {what} is inside a git working folder: {named[what]}")
-    if _inside(real["ledger"], real["state folder"]):
+    if is_inside(real["ledger"], real["state folder"]):
         return _refuse(SETTINGS, "ledger_in_state", "the ledger is inside the state folder")
-    if _inside(real["state folder"], real["ledger"]):
+    if is_inside(real["state folder"], real["ledger"]):
         return _refuse(SETTINGS, "state_in_ledger", "the state folder is inside the ledger")
     return None
 
@@ -179,32 +185,45 @@ def check_locations(facts: LocationFacts) -> Refusal | None:
 
 @dataclass(frozen=True)
 class OpenPlan:
+    write_marker: bool  # put the marker file in the folder (before git init, so only we leave the sign)
     init: bool  # run git init
-    mark: bool  # write the marker file and make the first commit
+    commit: bool  # add the marker and make the first commit
 
 
-def plan_open(git_kind: str, entries: Iterable[str], has_head: bool, named: object) -> OpenPlan | Refusal:
+def plan_open(
+    git_kind: str, entries: Iterable[str], marker_on_disk: str | None, has_head: bool, named: object
+) -> OpenPlan | Refusal:
     """May this folder be the ledger, and what must be done to make it one.
 
-    git_kind is "missing", "folder", "link" or "other" for the folder's .git; entries are the names in the folder.
+    git_kind is "missing", "folder", "link" or "other" for the folder's .git; entries are the names in the
+    folder; marker_on_disk is the text of the marker file there, if any. A repository with no commit is
+    adopted only if the marker file is there, because only this module writes it before git init: a
+    repository somebody else made and has not committed to is refused.
     """
     names = set(entries)
     if git_kind not in ("missing", "folder"):
         return _refuse(SETTINGS, "git_not_folder", f"the ledger's .git is not a folder: {named}")
+    ours = marker_on_disk == MARKER_TEXT
     if git_kind == "missing":
-        if names:
+        if names - {MARKER_FILE} or (MARKER_FILE in names and not ours):
             return _refuse(SETTINGS, "not_empty", f"the ledger folder is not empty and is not a ledger: {named}")
-        return OpenPlan(init=True, mark=True)
+        return OpenPlan(write_marker=not ours, init=True, commit=True)
     if has_head:
-        return OpenPlan(init=False, mark=False)
-    # No commit yet is also what a first open that died looks like: only our own files may be here.
+        return OpenPlan(write_marker=False, init=False, commit=False)
+    # No commit yet: only a first open of this module that died may be finished.
     if names - {".git", MARKER_FILE}:
         return _refuse(
             SETTINGS,
             "unborn_with_files",
             f"the ledger folder holds a repository with no commit and other files: {named}",
         )
-    return OpenPlan(init=False, mark=True)
+    if not ours:
+        return _refuse(
+            SETTINGS,
+            "unborn_foreign",
+            f"the folder is a git repository with no commit that this module did not begin: {named}",
+        )
+    return OpenPlan(write_marker=False, init=False, commit=True)
 
 
 def check_marker(text: str | None, named: object) -> Refusal | None:
@@ -500,10 +519,15 @@ def plan_removals(real_picks: str, untracked: Iterable[tuple[str, str]]) -> tupl
     """
     names = []
     for name, parent_real in untracked:
-        if not _inside(parent_real, real_picks):
+        if not is_inside(parent_real, real_picks):
             return _refuse(DAMAGED, "reached_through_link", f"{name} is reached through a link")
         names.append(name)
     return tuple(names)
+
+
+def git_failure(command: str, stderr: str) -> Refusal:
+    """What a git command that failed says; git's own text is shown on one line."""
+    return _refuse(FAILED, "git_failed", f"git {command} failed: {stderr.strip()}")
 
 
 def failure_message(cause: object, restore_cause: object | None = None) -> Refusal:

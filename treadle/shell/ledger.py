@@ -108,12 +108,18 @@ def check_locations(
     settings: Settings,
     worked_on: Iterable[Path] = (),
     checkout: Path | None = None,
+    git_ceiling: Path | None = None,
 ) -> tuple[Path, Path]:
-    """Return the real paths of the ledger and state folder, or raise SettingsRefused."""
+    """Return the real paths of the ledger and state folder, or raise SettingsRefused.
+
+    A git working folder is one git itself recognises (a .git it can resolve), not any entry named .git.
+    git_ceiling, like git's own ceiling, stops the search for one above that folder.
+    """
     if checkout is None:
         checkout = Path(__file__).resolve().parents[2]
     ledger_real = os.path.realpath(settings.ledger)
     state_real = os.path.realpath(settings.state)
+    ceiling = None if git_ceiling is None else os.path.realpath(git_ceiling)
     forbidden = [("Treadle's checkout", os.path.realpath(checkout))]
     forbidden += [("the worked-on repository", os.path.realpath(p)) for p in worked_on]
     facts = core.LocationFacts(
@@ -125,11 +131,19 @@ def check_locations(
         ledger_parent_is_folder=os.path.isdir(os.path.dirname(ledger_real)),
         forbidden=tuple(forbidden),
         git_holders=frozenset(
-            c for c in core.git_candidates(ledger_real, state_real) if os.path.lexists(os.path.join(c, ".git"))
+            c
+            for c in core.git_candidates(ledger_real, state_real)
+            if (ceiling is None or c == ceiling or core.is_inside(c, ceiling)) and _is_git_folder(c)
         ),
     )
     _ok(core.check_locations(facts))
     return Path(ledger_real), Path(state_real)
+
+
+def _is_git_folder(folder: str) -> bool:
+    """Does git itself recognise folder/.git (a repository folder or a link to one)?"""
+    dot_git = os.path.join(folder, ".git")
+    return os.path.lexists(dot_git) and _run_git(folder, "rev-parse", "--resolve-git-dir", dot_git).returncode == 0
 
 
 def _kind(path: Path) -> str:
@@ -139,6 +153,27 @@ def _kind(path: Path) -> str:
     if not os.path.lexists(path):
         return "missing"
     return "folder" if path.is_dir() else "other"
+
+
+def _read_marker(folder: Path) -> str | None:
+    marker = folder / core.MARKER_FILE
+    try:
+        return marker.read_text(encoding="utf-8") if marker.is_file() and not marker.is_symlink() else None
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _run_git(cwd: str | Path, *args: str) -> subprocess.CompletedProcess:
+    """The one place git is run. Its environment and options are the core's; the caller's own are dropped."""
+    return subprocess.run(
+        ["git", *core.GIT_OPTIONS, *args],
+        cwd=cwd,
+        env=core.git_environment(os.environ, os.devnull),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
 
 
 class Ledger:
@@ -153,23 +188,25 @@ class Ledger:
         settings: Settings,
         worked_on: Iterable[Path] = (),
         checkout: Path | None = None,
+        git_ceiling: Path | None = None,
     ) -> "Ledger":
         """Check the settings and open the ledger, making it if its folder is new or empty.
 
         An existing folder is accepted only if this module made it (core.check_marker).
         """
-        path, _state = check_locations(settings, worked_on, checkout)
+        path, _state = check_locations(settings, worked_on, checkout, git_ceiling)
         ledger = cls(path)
         path.mkdir(exist_ok=True)
         with ledger._locked():  # a lock on the folder itself: it makes no file in a folder we may refuse
             git_kind = _kind(path / ".git")
             entries = [p.name for p in path.iterdir()]
             has_head = git_kind == "folder" and ledger._succeeds("rev-parse", "--verify", "--quiet", "HEAD")
-            plan = _ok(core.plan_open(git_kind, entries, has_head, settings.ledger))
+            plan = _ok(core.plan_open(git_kind, entries, _read_marker(path), has_head, settings.ledger))
+            if plan.write_marker:  # before git init: the sign only this module leaves
+                (path / core.MARKER_FILE).write_text(core.MARKER_TEXT, encoding="utf-8")
             if plan.init:
                 ledger._git("init", "--quiet", "--template=", "--object-format=sha1", "--initial-branch=main")
-            if plan.mark:
-                (path / core.MARKER_FILE).write_text(core.MARKER_TEXT, encoding="utf-8")
+            if plan.commit:
                 ledger._git("add", "--", core.MARKER_FILE)
                 ledger._git("commit", "--quiet", "--allow-empty", "-m", core.FIRST_COMMIT_MESSAGE, "--", core.MARKER_FILE)
             _ok(core.check_marker(ledger._show(core.MARKER_FILE), settings.ledger))
@@ -178,20 +215,12 @@ class Ledger:
     # Git. The only place this module, and so Treadle, runs git on the ledger.
 
     def _run(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            ["git", *core.GIT_OPTIONS, *args],
-            cwd=self.path,
-            env=core.git_environment(os.environ, os.devnull),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
+        return _run_git(self.path, *args)
 
     def _git(self, *args: str) -> str:
         completed = self._run(*args)
         if completed.returncode != 0:
-            raise WriteFailed(f"git {args[0]} failed: {completed.stderr.strip()}")
+            raise WriteFailed(core.git_failure(args[0], completed.stderr).message)
         return completed.stdout
 
     def _succeeds(self, *args: str) -> bool:
@@ -296,6 +325,8 @@ class Ledger:
                     yield tx
                 finally:
                     tx._open = False
+                if tx._broken:
+                    raise WriteFailed(core.failure_message("a step of the write failed half-way").message)
                 self._commit(message)
             except BaseException as error:
                 try:
@@ -315,6 +346,7 @@ class Write:
     def __init__(self, ledger: Ledger):
         self._ledger = ledger
         self._open = True
+        self._broken = False
 
     def _facts(self, pick: str) -> core.PickFacts:
         _ok(core.check_write_open(self._open))
@@ -329,6 +361,13 @@ class Write:
         return core.PickFacts("folder", frozenset(os.listdir(folder)), is_link, text)
 
     def _carry_out(self, steps: Iterable[core.Step]) -> None:
+        try:
+            self._do(steps)
+        except BaseException:
+            self._broken = True  # a step failed half-way: the write may not be committed
+            raise
+
+    def _do(self, steps: Iterable[core.Step]) -> None:
         for step in steps:
             target = self._ledger.path / step.path
             if isinstance(step, core.MakeFolder):

@@ -159,26 +159,77 @@ class PathTests(unittest.TestCase):
 
 
 class OpenTests(unittest.TestCase):
+    M = core.MARKER_TEXT
+
     def test_a_new_empty_folder_is_made_into_a_ledger(self):
-        self.assertEqual(core.plan_open("missing", [], False, "x"), core.OpenPlan(init=True, mark=True))
+        self.assertEqual(
+            core.plan_open("missing", [], None, False, "x"),
+            core.OpenPlan(write_marker=True, init=True, commit=True),
+        )
 
     def test_a_ledger_it_made_is_kept_as_it_is(self):
-        self.assertEqual(core.plan_open("folder", [".git", "LEDGER", "picks"], True, "x"), core.OpenPlan(False, False))
+        self.assertEqual(
+            core.plan_open("folder", [".git", "LEDGER", "picks"], self.M, True, "x"),
+            core.OpenPlan(False, False, False),
+        )
 
-    def test_a_first_open_that_died_is_finished(self):
-        self.assertEqual(core.plan_open("folder", [".git"], False, "x"), core.OpenPlan(False, True))
-        self.assertEqual(core.plan_open("folder", [".git", "LEDGER"], False, "x"), core.OpenPlan(False, True))
+    def test_a_first_open_that_died_is_finished_only_if_it_left_its_sign(self):
+        # died after the marker and before git init
+        self.assertEqual(core.plan_open("missing", ["LEDGER"], self.M, False, "x"), core.OpenPlan(False, True, True))
+        # died after git init and before the first commit
+        self.assertEqual(core.plan_open("folder", [".git", "LEDGER"], self.M, False, "x"), core.OpenPlan(False, False, True))
 
-    def test_refusals(self):
-        refusal_of(core.plan_open("missing", ["file"], False, "x"), core.SETTINGS, "not_empty")
-        refusal_of(core.plan_open("folder", [".git", "mine.txt"], False, "x"), core.SETTINGS, "unborn_with_files")
+    def test_a_repository_with_no_commit_that_this_module_did_not_begin_is_refused(self):
+        refusal_of(core.plan_open("folder", [".git"], None, False, "x"), core.SETTINGS, "unborn_foreign")
+        refusal_of(core.plan_open("folder", [".git", "LEDGER"], "other text", False, "x"), core.SETTINGS, "unborn_foreign")
+
+    def test_other_refusals(self):
+        refusal_of(core.plan_open("missing", ["file"], None, False, "x"), core.SETTINGS, "not_empty")
+        refusal_of(core.plan_open("missing", ["LEDGER"], "not ours", False, "x"), core.SETTINGS, "not_empty")
+        refusal_of(core.plan_open("folder", [".git", "mine.txt"], self.M, False, "x"), core.SETTINGS, "unborn_with_files")
         for kind in ("link", "other"):
-            refusal_of(core.plan_open(kind, [".git"], False, "x"), core.SETTINGS, "git_not_folder")
+            refusal_of(core.plan_open(kind, [".git"], None, False, "x"), core.SETTINGS, "git_not_folder")
 
     def test_only_a_folder_it_made_has_the_marker(self):
         self.assertIsNone(core.check_marker(core.MARKER_TEXT, "x"))
         for text in (None, "", "treadle-ledger/2\n", "something else"):
             refusal_of(core.check_marker(text, "x"), core.SETTINGS, "foreign_repository")
+
+
+class MessageTests(unittest.TestCase):
+    HOSTILE = "a\nb\r\x1b[31m\u2028c"
+
+    def test_one_line_writes_out_what_would_split_or_hide_a_line(self):
+        shown = core.one_line(self.HOSTILE)
+        self.assertEqual(len(shown.splitlines()), 1)
+        self.assertNotIn("\n", shown)
+        self.assertEqual(shown, "a\\nb\\r\\x1b[31m\\u2028c")
+        self.assertEqual(core.one_line("plain /a/b c"), "plain /a/b c")
+
+    def assert_one_line(self, refusal):
+        refusal_of(refusal)
+        self.assertEqual(len(refusal.message.splitlines()), 1, refusal.message)
+        self.assertTrue(refusal.message.isprintable(), refusal.message)
+
+    def test_every_message_that_names_a_path_or_a_name_is_one_line(self):
+        h = "/x/" + self.HOSTILE
+        for overrides in (
+            {"ledger": "rel" + self.HOSTILE}, {"state_is_folder": False, "state": h},
+            {"ledger_parent_is_folder": False, "ledger": h},
+            {"ledger_real": "/c/in", "forbidden": (("somewhere", "/c"),), "ledger": h},
+            {"git_holders": frozenset({"/data"}), "ledger": h},
+        ):
+            with self.subTest(overrides=sorted(overrides)):
+                self.assert_one_line(core.check_locations(location(**overrides)))
+        self.assert_one_line(core.plan_open("missing", ["f"], None, False, h))
+        self.assert_one_line(core.plan_open("link", [], None, False, h))
+        self.assert_one_line(core.plan_open("folder", [".git", "x"], None, False, h))
+        self.assert_one_line(core.plan_open("folder", [".git"], None, False, h))
+        self.assert_one_line(core.check_marker("no", h))
+        self.assert_one_line(core.plan_removals("/l/picks", [(h, "/elsewhere")]))
+        self.assert_one_line(core.failure_message(h, h))
+        self.assert_one_line(core.git_failure("add", "fatal: " + h + "\n\nAnother git process"))
+        self.assert_one_line(core.check_form("item", h))
 
 
 class TextTests(unittest.TestCase):
@@ -343,6 +394,10 @@ class RestoreTests(unittest.TestCase):
 
 
 class FailureAndGitTests(unittest.TestCase):
+    def test_a_git_failure_says_the_command_and_what_git_said(self):
+        refusal = refusal_of(core.git_failure("commit", "fatal: no\n"), core.FAILED, "git_failed")
+        self.assertEqual(refusal.message, "git commit failed: fatal: no")
+
     def test_a_failure_says_what_failed_and_whether_the_folder_was_cleared(self):
         refusal_of(core.failure_message("boom"), core.FAILED, "write_failed")
         self.assertIn("boom", core.failure_message("boom").message)

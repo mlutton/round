@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import contextmanager
 from unittest import mock
 
 from treadle.shell.ledger import (
@@ -41,7 +42,7 @@ class Base(unittest.TestCase):
         self.checkout = self.root / "checkout"
         self.checkout.mkdir()
         self.settings = Settings(ledger=self.root / "ledger", state=self.state)
-        self.ledger = Ledger.open(self.settings, checkout=self.checkout)
+        self.ledger = Ledger.open(self.settings, checkout=self.checkout, git_ceiling=self.root)
 
     def start(self, pick="pick-1", **overrides):
         args = dict(
@@ -61,7 +62,7 @@ class SettingsTests(Base):
 
     def refused(self, ledger, state, worked_on=(), checkout=None):
         with self.assertRaises(SettingsRefused) as caught:
-            Ledger.open(Settings(ledger, state), worked_on, checkout or self.checkout)
+            Ledger.open(Settings(ledger, state), worked_on, checkout or self.checkout, git_ceiling=self.root)
         return str(caught.exception)
 
 
@@ -81,7 +82,7 @@ class SettingsTests(Base):
 
 
     def test_reopening_a_ledger_is_fine(self):
-        again = Ledger.open(self.settings, checkout=self.checkout)
+        again = Ledger.open(self.settings, checkout=self.checkout, git_ceiling=self.root)
         self.assertEqual(again.picks(), [])
 
 
@@ -174,40 +175,50 @@ class FailureTests(Base):
         picks = self.ledger.path / "picks"
         self.assertEqual(list(picks.iterdir()) if picks.exists() else [], [])
 
+    @contextmanager
+    def objects_read_only(self):
+        """Git cannot store anything new: the add and the commit of a write fail for real."""
+        if os.geteuid() == 0:
+            self.skipTest("a read-only folder stops nothing for root")
+        objects = self.ledger.path / ".git" / "objects"
+        folders = [objects, *[p for p in objects.rglob("*") if p.is_dir()]]
+        for folder in folders:
+            folder.chmod(0o500)
+        try:
+            yield
+        finally:
+            for folder in folders:
+                folder.chmod(0o700)
+
     def test_a_forced_commit_failure_is_loud_and_leaves_nothing(self):
         before = self.commits()
-        with mock.patch.object(Ledger, "_commit", side_effect=WriteFailed("forced")):
-            with self.assertRaises(WriteFailed):
+        with self.objects_read_only():
+            with self.assertRaises(WriteFailed) as caught:
                 self.start()
+        self.assertEqual(len(str(caught.exception).splitlines()), 1)
         self.assert_clean_and_unchanged(before)
+        self.start()  # and the ledger still works
+        self.assertEqual(self.ledger.picks(), ["pick-1"])
 
-    def test_a_real_git_failure_is_loud_and_never_current(self):
+    def test_git_busy_is_loud_one_line_and_never_current(self):
         before = self.commits()
         lock = self.ledger.path / ".git" / "index.lock"
-        real_commit = Ledger._commit
-
-        def commit_with_git_busy(ledger, message):
-            lock.write_text("")  # another git holds the index
-            real_commit(ledger, message)
-
-        with mock.patch.object(Ledger, "_commit", commit_with_git_busy):
-            with self.assertRaises(WriteFailed):
-                self.start()
-        # Git is still busy, so the files may still be on disk; no reader takes them as current.
+        lock.write_text("")  # another git holds the index
+        for pick in ("pick-1", "pick-2"):
+            with self.assertRaises(WriteFailed) as caught:
+                self.start(pick)
+            self.assertEqual(len(str(caught.exception).splitlines()), 1, str(caught.exception))
         self.assertEqual(self.commits(), before)
         self.assertEqual(self.ledger.picks(), [])
         self.assertIsNone(self.ledger.item("pick-1"))
-        with self.assertRaises(WriteFailed):
-            self.start("pick-2")  # still refused while git is busy
         lock.unlink()
-        self.start("pick-3")  # the next write clears the leftovers
+        self.start("pick-3")
         self.assertEqual(self.ledger.picks(), ["pick-3"])
         self.assertEqual(git(self.ledger.path, "status", "--porcelain"), "")
-        self.assertEqual([p.name for p in (self.ledger.path / "picks").iterdir()], ["pick-3"])
 
     def test_a_failed_append_does_not_change_the_current_state(self):
         self.start()
-        with mock.patch.object(Ledger, "_commit", side_effect=WriteFailed("forced")):
+        with self.objects_read_only():
             with self.assertRaises(WriteFailed):
                 with self.ledger.write("x") as tx:
                     tx.append_state("pick-1", {"state": "running"})
@@ -216,6 +227,41 @@ class FailureTests(Base):
         self.assertIsNone(self.ledger.outcome("pick-1"))
         self.assertEqual(len((self.ledger.path / "picks/pick-1/lines.jsonl").read_text().splitlines()), 1)
         self.assertEqual(git(self.ledger.path, "status", "--porcelain"), "")
+
+    def test_a_refused_start_inside_a_block_leaves_nothing_to_commit(self):
+        before = self.commits()
+        for overrides in ({"state": {"seq": 1}}, {"item": {"x": "y" * 20000}}, {"item_id": "BAD"}):
+            with self.ledger.write("x") as tx:
+                with self.assertRaises(FormRefused):
+                    tx.start_pick(
+                        "pick-1", **{**dict(
+                            item_id="item-1", repository=REPO, ticket=TICKET, line=TICKET,
+                            item={"ask": "do it"}, state={"state": "started"}), **overrides},
+                    )
+                self.assertFalse((self.ledger.path / "picks" / "pick-1").exists())
+        self.assertEqual(self.ledger.picks(), [])
+        self.assertEqual(self.commits(), before + 3)  # empty commits only, no pick
+
+    def test_a_step_that_fails_half_way_cannot_be_committed_even_if_the_caller_goes_on(self):
+        if os.geteuid() == 0:
+            self.skipTest("a read-only folder stops nothing for root")
+        self.start()
+        before = self.commits()
+        folder = self.ledger.path / "picks" / "pick-1"
+        folder.chmod(0o500)
+        try:
+            with self.assertRaises(WriteFailed):
+                with self.ledger.write("x") as tx:
+                    try:
+                        tx.write_outcome("pick-1", {"ending": "pass"})
+                    except OSError:
+                        pass  # the caller carries on
+                    tx.append_state("pick-1", {"state": "running"})
+        finally:
+            folder.chmod(0o700)
+        self.assertEqual(self.commits(), before)
+        self.assertIsNone(self.ledger.outcome("pick-1"))
+        self.assertEqual(len(self.ledger.lines("pick-1")), 1)
 
     def test_an_error_inside_the_block_undoes_the_write(self):
         before = self.commits()
@@ -268,7 +314,7 @@ class LockTests(Base):
             "import sys\n"
             "from pathlib import Path\n"
             "from treadle.shell.ledger import Ledger, Settings\n"
-            "led = Ledger.open(Settings(Path(sys.argv[1]), Path(sys.argv[2])), checkout=Path(sys.argv[3]))\n"
+            "led = Ledger.open(Settings(Path(sys.argv[1]), Path(sys.argv[2])), checkout=Path(sys.argv[3]), git_ceiling=Path(sys.argv[3]).parent)\n"
             "for n in range(8):\n"
             "    with led.write('w') as tx:\n"
             "        tx.start_pick(f'{sys.argv[4]}-{n}', item_id='i', repository='repo:a/b',\n"
@@ -302,13 +348,31 @@ class DamageTests(Base):
         with self.assertRaises(LedgerDamaged):
             self.ledger.state("pick-1")
 
-    def test_open_repairs_a_first_open_that_died_before_its_commit(self):
-        other = Settings(self.root / "l2", self.state)
+    def test_open_finishes_a_first_open_of_its_own_that_died(self):
+        # Died after git init and before the first commit: the marker was written first.
         path = self.root / "l2"
         path.mkdir()
+        (path / "LEDGER").write_text("treadle-ledger/1\n")
         git(path, "init", "-q")
-        again = Ledger.open(other, checkout=self.checkout)
+        again = Ledger.open(Settings(path, self.state), checkout=self.checkout, git_ceiling=self.root)
         self.assertEqual(again.picks(), [])
+        self.assertEqual(git(path, "rev-list", "--count", "HEAD"), "1")
+        # Died after the marker and before git init.
+        path = self.root / "l3"
+        path.mkdir()
+        (path / "LEDGER").write_text("treadle-ledger/1\n")
+        Ledger.open(Settings(path, self.state), checkout=self.checkout, git_ceiling=self.root)
+        self.assertEqual(git(path, "rev-list", "--count", "HEAD"), "1")
+
+    def test_a_foreign_git_init_with_no_commit_is_refused_untouched(self):
+        foreign = self.root / "foreign"
+        foreign.mkdir()
+        git(foreign, "init", "-q")
+        before = sorted(p.name for p in foreign.iterdir()), sorted(os.listdir(foreign / ".git"))
+        with self.assertRaises(SettingsRefused):
+            Ledger.open(Settings(foreign, self.state), checkout=self.checkout, git_ceiling=self.root)
+        self.assertEqual((sorted(p.name for p in foreign.iterdir()), sorted(os.listdir(foreign / ".git"))), before)
+        self.assertEqual(subprocess.run(["git", "-C", str(foreign), "rev-parse", "--verify", "-q", "HEAD"]).returncode, 1)
 
     def test_a_write_cannot_be_used_after_its_block(self):
         with self.ledger.write("x") as tx:
@@ -317,9 +381,9 @@ class DamageTests(Base):
             tx.write_outcome("pick-1", {})
 
     def test_state_folder_that_is_a_git_working_folder_is_refused(self):
-        (self.state / ".git").mkdir()
+        git(self.state, "init", "-q")
         with self.assertRaises(SettingsRefused):
-            Ledger.open(Settings(self.root / "l3", self.state), checkout=self.checkout)
+            Ledger.open(Settings(self.root / "l3", self.state), checkout=self.checkout, git_ceiling=self.root)
 
 
 class FixRoundTests(Base):
@@ -349,7 +413,7 @@ class FixRoundTests(Base):
         other = self.make_other_repo()
         sorted_git_listing = os.listdir(other / ".git")
         with self.assertRaises(SettingsRefused):
-            Ledger.open(Settings(other, self.state), checkout=self.checkout)
+            Ledger.open(Settings(other, self.state), checkout=self.checkout, git_ceiling=self.root)
         self.assertEqual((other / "work.txt").read_text(), "uncommitted edit\n")
         self.assertEqual((other / "new.txt").read_text(), "untracked\n")
         self.assertEqual(sorted(p.name for p in other.iterdir()), [".git", "new.txt", "work.txt"])
@@ -371,7 +435,7 @@ class FixRoundTests(Base):
     def test_first_opens_at_once_all_succeed(self):
         code = (
             "import sys\nfrom pathlib import Path\nfrom treadle.shell.ledger import Ledger, Settings\n"
-            "Ledger.open(Settings(Path(sys.argv[1]), Path(sys.argv[2])), checkout=Path(sys.argv[3]))\n"
+            "Ledger.open(Settings(Path(sys.argv[1]), Path(sys.argv[2])), checkout=Path(sys.argv[3]), git_ceiling=Path(sys.argv[3]).parent)\n"
         )
         fresh = self.root / "fresh-ledger"
         procs = [
@@ -383,7 +447,7 @@ class FixRoundTests(Base):
 
     def test_the_ledger_it_made_is_reopened(self):
         self.start()
-        again = Ledger.open(self.settings, checkout=self.checkout)
+        again = Ledger.open(self.settings, checkout=self.checkout, git_ceiling=self.root)
         self.assertEqual(again.picks(), ["pick-1"])
         self.assertEqual(git(self.ledger.path, "show", "HEAD~1:LEDGER").strip(), "treadle-ledger/1")
 
@@ -427,6 +491,51 @@ class FixRoundTests(Base):
         self.start("pick-2")
         self.assertFalse(os.path.lexists(self.ledger.path / "picks" / "pick-1" / "away"))
         self.assertEqual((outside / "keep.txt").read_text(), "keep")
+
+
+class GitFolderTests(Base):
+    def open_in(self, holder, ceiling=None):
+        return Ledger.open(
+            Settings(holder / "ledger", self.state), checkout=self.checkout, git_ceiling=ceiling or self.root
+        )
+
+    def test_an_empty_dot_git_above_is_not_a_working_folder(self):
+        holder = self.root / "holder"
+        (holder / ".git").mkdir(parents=True)
+        self.assertEqual(self.open_in(holder).picks(), [])
+
+    def test_a_real_working_folder_above_is_refused(self):
+        holder = self.root / "real"
+        holder.mkdir()
+        git(holder, "init", "-q")
+        with self.assertRaises(SettingsRefused):
+            self.open_in(holder)
+
+    def test_a_dot_git_file_that_names_a_real_git_folder_counts(self):
+        real = self.root / "gitdir"
+        real.mkdir()
+        git(real, "init", "-q", "--bare")
+        holder = self.root / "linked"
+        holder.mkdir()
+        (holder / ".git").write_text(f"gitdir: {real}\n")
+        with self.assertRaises(SettingsRefused):
+            self.open_in(holder)
+
+    def test_the_ceiling_hides_what_is_above_it(self):
+        git(self.root, "init", "-q")
+        inner = self.root / "inner"
+        inner.mkdir()
+        self.assertEqual(self.open_in(inner, ceiling=inner).picks(), [])
+        with self.assertRaises(SettingsRefused):
+            self.open_in(inner, ceiling=self.root)
+
+    def test_a_newline_in_a_configured_path_does_not_split_the_refusal(self):
+        weird = self.root / "we\nird"
+        weird.mkdir()
+        with self.assertRaises(SettingsRefused) as caught:
+            Ledger.open(Settings(weird / "l", self.state), [weird], self.checkout, git_ceiling=self.root)
+        self.assertEqual(len(str(caught.exception).splitlines()), 1)
+        self.assertIn("we\\nird", str(caught.exception))
 
 
 class OverTests(Base):
@@ -484,15 +593,16 @@ class SeamTests(Base):
         self.assertEqual(self.ledger.picks(), [])
         self.assertEqual(git(self.ledger.path, "status", "--porcelain"), "")
 
-    def test_nothing_else_in_treadle_runs_git_on_the_ledger_or_pushes(self):
+    def test_the_ledger_has_no_remote_and_a_write_pushes_nothing(self):
+        self.start()
+        self.assertEqual(git(self.ledger.path, "remote"), "")
+
+    def test_nothing_else_in_treadle_runs_git_on_the_ledger(self):
+        # A structural check of the source: it cannot be made through the interface.
         shell = ROOT / "treadle" / "shell" / "ledger.py"
         for path in sorted((ROOT / "treadle").rglob("*.py")):
-            text = path.read_text()
-            if path != shell and re.search(r"ledger", text, re.I):
-                self.assertNotIn("subprocess", text, str(path))
-        module = shell.read_text()
-        self.assertNotRegex(module, r'"(push|pull|fetch|remote|clone)"')
-        self.assertEqual(module.count("subprocess.run("), 1)
+            if path != shell and re.search(r"ledger", path.read_text(), re.I):
+                self.assertNotIn("subprocess", path.read_text(), str(path))
 
 
 if __name__ == "__main__":

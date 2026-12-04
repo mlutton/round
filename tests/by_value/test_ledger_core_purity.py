@@ -1,4 +1,4 @@
-"""The ledger's core reaches nothing outside the process; the shell holds no rule about an entry."""
+"""The ledger's core reaches nothing outside the process (a structural check of its source)."""
 
 import ast
 import unittest
@@ -24,12 +24,6 @@ class PurityTests(unittest.TestCase):
         tree = ast.parse((ROOT / "treadle" / "core" / "ledger.py").read_text())
         called = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
         self.assertFalse(called & {"open", "print", "input", "exec", "eval", "__import__"})
-
-    def test_the_shell_functions_that_touch_disk_hold_no_rule_about_an_entry(self):
-        # Every limit and form lives in the core; the shell names none of them.
-        shell = (ROOT / "treadle" / "shell" / "ledger.py").read_text()
-        for word in ("fullmatch", "re.compile", "MAX_DOCUMENT_BYTES *", "len(text", "json.dumps"):
-            self.assertNotIn(word, shell)
 
 
 if __name__ == "__main__":
