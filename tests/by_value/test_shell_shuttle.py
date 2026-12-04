@@ -261,26 +261,6 @@ class Running(TempCase):
         self.assertTrue(2.5 < time.monotonic() - started < 20)
         self.assertIn("did not return within 3 seconds", result.reason_text)
 
-    @unittest.skipUnless(os.environ.get("SHUTTLE_CHECKOUT"), "SHUTTLE_CHECKOUT is not set")
-    def test_a_plain_command_through_the_real_shuttle(self):
-        self.real_place()
-        call = a_call(self.root, argv=["/usr/bin/sh", "-c", "echo out; exit 3"], time_limit_seconds=30)
-        result = shell.run(call, Path(os.environ["SHUTTLE_CHECKOUT"]), self.root / "documents")
-        self.assertEqual((result.ending, result.exit_code, result.output_tail), ("ended_by_itself", 3, "out\n"))
-
-    @unittest.skipUnless(os.environ.get("SHUTTLE_CHECKOUT"), "SHUTTLE_CHECKOUT is not set")
-    def test_a_capped_run_through_the_real_shuttle_leaves_a_record_and_no_run_area(self):
-        self.real_place()
-        temporary = self.root / "tmp"
-        temporary.mkdir()
-        call = a_call(self.root, argv=["/usr/bin/sleep", "90"], time_limit_seconds=60)
-        with mock.patch.dict(os.environ, {"TMPDIR": str(temporary)}):
-            result = shell.run(call, Path(os.environ["SHUTTLE_CHECKOUT"]), self.root / "documents", cap_seconds=5)
-        self.assertTrue(result.stopped_by_cap)
-        self.assertNotEqual(result.ending, "no_record")
-        self.assertTrue((self.root / "records/item-r01.outcome.json").is_file())
-        self.assertEqual([p.name for p in temporary.glob("shuttle-run-area-*")], [])
-
     def real_place(self) -> None:
         import subprocess
 

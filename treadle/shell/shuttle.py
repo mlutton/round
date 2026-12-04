@@ -31,12 +31,12 @@ def read_kept(path: str, keep: int | None = None, limit: int | None = None) -> R
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(descriptor, "rb") as handle:
             if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return Unreadable("is not a plain file")
+                return Unreadable(core.NOT_A_PLAIN_FILE)
             for block in iter(lambda: handle.read(BLOCK), b""):
                 if not reading.add(block):
                     break
     except OSError as error:
-        return Unreadable(f"could not be read: {type(error).__name__}")
+        return Unreadable(type(error).__name__)
     return reading
 
 
@@ -105,8 +105,9 @@ def run(call: Call, shuttle: Path, documents: Path, cap_seconds: float | None = 
     finally:
         if process.poll() is None:  # Treadle is itself being interrupted: do not leave Shuttle behind
             _stop(process, grace_seconds)
-    if not record.is_file():
-        return core.no_record(capped, cap, stderr)
+    missing = core.no_record(record.is_file(), capped, cap, stderr)
+    if missing is not None:
+        return missing
     plan = core.judge_record(_record_bytes(record), str(record))
     return _finish(plan, capped)
 

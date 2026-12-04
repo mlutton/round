@@ -53,7 +53,7 @@ def readings_for(plan: core.Plan, files: dict) -> dict:
     for want in plan.wanted:
         data = files.get(want.path)
         if data is None:
-            readings[want.role] = core.Unreadable("could not be read: FileNotFoundError")
+            readings[want.role] = core.Unreadable("FileNotFoundError")
             continue
         reading = core.Reading(want.keep, want.limit)
         for at in range(0, len(data), 7):
@@ -238,7 +238,7 @@ class RefusedKeptFiles(Refused):
         record, files = SETS["build-done"]
         plan = core.judge_record(encode(record))
         readings = readings_for(plan, files)
-        readings["statement"] = core.Unreadable("is not a plain file")
+        readings["statement"] = core.Unreadable(core.NOT_A_PLAIN_FILE)
         with self.assertRaises(core.RecordRefused) as caught:
             core.finish(plan, readings)
         self.assertEqual(caught.exception.kind, core.KEPT_FILE_UNUSABLE)
@@ -389,15 +389,18 @@ class TheCap(unittest.TestCase):
         self.assertNotIn("cap", json.dumps(core.build_document(a_call(time_limit_seconds=5))))
 
     def test_no_record_after_the_cap(self):
-        result = core.no_record(True, 3, "ignored")
+        result = core.no_record(False, True, 3, "ignored")
         self.assertEqual((result.ending, result.stopped_by_cap), ("no_record", True))
         self.assertIn("did not return within 3 seconds", result.reason_text)
 
+    def test_a_record_there_means_nothing_to_report(self):
+        self.assertIsNone(core.no_record(True, True, 3, ""))
+
     def test_no_record_gives_the_first_line_of_complaint(self):
-        result = core.no_record(False, 3, "shuttle: refused for a reason\nmore\n")
+        result = core.no_record(False, False, 3, "shuttle: refused for a reason\nmore\n")
         self.assertEqual((result.ending, result.stopped_by_cap, result.reason_text), ("no_record", False, "shuttle: refused for a reason"))
-        self.assertEqual(core.no_record(False, 3, "  \n").reason_text, "no output")
-        self.assertEqual(len(core.no_record(False, 3, "x" * 1000).reason_text), 300)
+        self.assertEqual(core.no_record(False, False, 3, "  \n").reason_text, "no output")
+        self.assertEqual(len(core.no_record(False, False, 3, "x" * 1000).reason_text), 300)
 
 
 class TheCoreReachesNothingOutside(unittest.TestCase):

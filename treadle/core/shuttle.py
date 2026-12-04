@@ -135,11 +135,20 @@ class Plan:
     wanted: tuple[Wanted, ...] = field(default_factory=tuple)
 
 
+NOT_A_PLAIN_FILE = "not_a_plain_file"
+
+
 @dataclass(frozen=True)
 class Unreadable:
-    """The shell could not read a kept file as a plain file."""
+    """The shell could not read a kept file as a plain file: `NOT_A_PLAIN_FILE`, or the name of the error it met."""
 
-    reason: str
+    problem: str
+
+    @property
+    def reason(self) -> str:
+        if self.problem == NOT_A_PLAIN_FILE:
+            return "is not a plain file"
+        return f"could not be read: {self.problem}"
 
 
 class Reading:
@@ -242,8 +251,12 @@ def refuse_reused_request(request_id: str, record_is_there: bool) -> None:
         raise ValueError(f"a record for request {request_id!r} is already there; a request id is used once")
 
 
-def no_record(capped: bool, cap: float, standard_error: str) -> Result:
-    """The result of a call that left no record: stopped at the cap, or ended with its first line of complaint."""
+def no_record(record_is_there: bool, capped: bool, cap: float, standard_error: str) -> Result | None:
+    """The result of a call that left no record, or None when there is a record to read.
+
+    Stopped at the cap, or ended with its first line of complaint."""
+    if record_is_there:
+        return None
     if capped:
         return Result(ending="no_record", stopped_by_cap=True, reason_text=f"Shuttle did not return within {cap:g} seconds and left no record")
     line = standard_error.strip().splitlines()[0] if standard_error.strip() else "no output"
