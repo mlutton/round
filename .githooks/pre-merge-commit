@@ -1,0 +1,4 @@
+#!/bin/sh
+# Git runs this, not pre-commit, for a merge commit it makes itself. It runs pre-commit, the same
+# file: the author check and the scan of the merge result's staged files.
+exec "$(dirname "$0")/pre-commit"
