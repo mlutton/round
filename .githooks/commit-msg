@@ -1,0 +1,19 @@
+#!/bin/sh
+# Refuses a commit whose message fails the private-text scan, found as pre-commit finds it: the
+# git config key treadle.privateScan, set per clone (unset or not executable refuses the commit).
+# Switch on, once per clone:
+#   git config core.hooksPath .githooks
+#   git config treadle.privateScan <path to the private-text scan>
+# Not covered: git commit --no-verify, and commits made by rebase or cherry-pick (a merge commit's
+# message is covered).
+
+scan=$(git config treadle.privateScan)
+if [ -z "$scan" ] || [ ! -f "$scan" ] || [ ! -x "$scan" ]; then
+    echo "commit refused: set git config treadle.privateScan to the private-text scan (an executable file)" >&2
+    exit 1
+fi
+if ! "$scan" - < "$1" >&2; then
+    echo "commit refused: the private-text scan failed on the commit message" >&2
+    exit 1
+fi
+exit 0
