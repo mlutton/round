@@ -259,6 +259,73 @@ class OutcomeRejected(unittest.TestCase):
         self.assertEqual(problems("outcome", put(OUTCOME, ["extra"], 1)), ["extra is not a field of it"])
 
 
+class ExactlyOneOf(unittest.TestCase):
+    TEXT = {"kind": "text", "nullable": True}
+    SHAPE = {
+        "fields": [
+            {"name": "fixture", **TEXT},
+            {"name": "repository", **TEXT},
+            {"name": "earlier", **TEXT},
+            {"name": "other", "kind": "integer"},
+        ],
+        "rules": [{"exactly_one_of": ["fixture", "repository", "earlier"]}],
+    }
+    NAMED = "exactly one of fixture, repository, earlier must be set"
+
+    def judge(self, **fields) -> list[str]:
+        base = {"fixture": None, "repository": None, "earlier": None, "other": 1}
+        return schema.judge({**base, **fields}, self.SHAPE)
+
+    def test_by_value(self):
+        table = [
+            ({"fixture": "f"}, []),
+            ({"repository": "r"}, []),
+            ({"earlier": "e"}, []),
+            ({}, [f"{self.NAMED}, and none is"]),
+            ({"fixture": "f", "repository": "r"}, [f"{self.NAMED}, and fixture, repository are all set"]),
+            ({"fixture": "f", "repository": "r", "earlier": "e"}, [f"{self.NAMED}, and fixture, repository, earlier are all set"]),
+            ({"repository": "r", "earlier": "e"}, [f"{self.NAMED}, and repository, earlier are all set"]),
+        ]
+        for fields, expected in table:
+            with self.subTest(fields=fields):
+                self.assertEqual(self.judge(**fields), expected)
+
+    def test_a_set_field_is_still_judged_by_its_own_kind(self):
+        self.assertEqual(self.judge(fixture=3), ["fixture must be text"])
+        self.assertEqual(self.judge(fixture=""), ["fixture must be text that is not blank"])
+
+    def test_an_absent_field_counts_as_not_set_and_is_reported_once(self):
+        document = {"fixture": "f", "earlier": None, "other": 1}
+        self.assertEqual(schema.judge(document, self.SHAPE), ["repository is missing"])
+        document = {"fixture": None, "earlier": None, "other": 1}
+        self.assertEqual(
+            schema.judge(document, self.SHAPE), ["repository is missing", f"{self.NAMED}, and none is"]
+        )
+
+    def test_inside_a_nested_object_the_problem_names_the_path(self):
+        shape = {"fields": [{"name": "place", "kind": "object", "fields": self.SHAPE["fields"][:3], "rules": [{"exactly_one_of": ["fixture", "repository", "earlier"]}]}]}
+        document = {"place": {"fixture": "f", "repository": "r", "earlier": None}}
+        self.assertEqual(
+            schema.judge(document, shape),
+            ["exactly one of place.fixture, place.repository, place.earlier must be set, and place.fixture, place.repository are all set"],
+        )
+
+    def test_a_faulty_shape_raises(self):
+        table = [(["fixture"], "needs two or more"), (["fixture", "nope"], "'nope'"), ([], "needs two or more")]
+        for listed, said in table:
+            with self.subTest(listed=listed):
+                shape = {**self.SHAPE, "rules": [{"exactly_one_of": listed}]}
+                with self.assertRaisesRegex(ValueError, said):
+                    schema.judge({"fixture": None, "repository": None, "earlier": None, "other": 1}, shape)
+
+    def test_the_other_rule_still_works_beside_it(self):
+        shape = {
+            "fields": [{"name": "k", "kind": "word", "words": ["a", "b"]}, {"name": "n", **self.TEXT}, {"name": "m", **self.TEXT}],
+            "rules": [{"when": {"field": "k", "is": "a"}, "require_not_blank": "n"}, {"exactly_one_of": ["n", "m"]}],
+        }
+        self.assertEqual(schema.judge({"k": "a", "n": None, "m": "x"}, shape), ["n must be text that is not blank when k is a"])
+
+
 class ReadingDocuments(unittest.TestCase):
     def test_load_document(self):
         table = [

@@ -18,8 +18,14 @@ A node of a shape has a `kind`:
 - `list`: a list whose every item fits `items`; `non_empty` forbids an empty list;
   `first_absolute` asks that the first item be text that starts with a slash.
 - `object`: an object with exactly the listed `fields` (each a node with a `name`), and
-  optionally `rules`, each `{"when": {"field", "is"}, "require_not_blank": <field>}`: when the
-  field has that value, the other field must be text that is not blank.
+  optionally `rules`, each one of two forms:
+  `{"when": {"field", "is"}, "require_not_blank": <field>}`: when the field has that value, the
+  other field must be text that is not blank;
+  `{"exactly_one_of": [<field>, ...]}`: of the fields named (two or more, each a field of the
+  object, usually nullable), exactly one is not null. None set and two or more set are each a
+  problem, and the problem names the fields. A named field that is absent counts as not set (its
+  absence is reported on its own). A rule that names a field the object does not have is a fault
+  of the shape and raises `ValueError`.
 - `ref`: the node named in the shape's `defs`; the other keys of the node stay in force.
 
 Any node may say `"nullable": true`, which also allows `null`. Every problem found is listed, in
@@ -150,11 +156,31 @@ def _check_object(value: object, spec: Mapping[str, Any], where: str, defs: Mapp
         if field["name"] in value:
             _check(value[field["name"]], field, prefix + field["name"], defs, out)
     for rule in spec.get("rules", []):
+        if "exactly_one_of" in rule:
+            _check_exactly_one_of(value, rule["exactly_one_of"], names, prefix, where, out)
+            continue
         trigger, needed = rule["when"], rule["require_not_blank"]
         if value.get(trigger["field"]) == trigger["is"] and needed in value:
             held = value[needed]
             if not (isinstance(held, str) and held.strip()):
                 out.append(f"{prefix}{needed} must be text that is not blank when {trigger['field']} is {trigger['is']}")
+
+
+def _check_exactly_one_of(
+    value: Mapping[str, Any], listed: list[str], names: list[str], prefix: str, where: str, out: list[str]
+) -> None:
+    unknown = [name for name in listed if name not in names]
+    here = where or "the top"
+    if unknown:
+        raise ValueError(f"the shape's exactly_one_of at {here} names {unknown}, which are not fields of the object")
+    if len(listed) < 2:
+        raise ValueError(f"the shape's exactly_one_of at {here} needs two or more fields, and has {listed}")
+    listed_names = ", ".join(prefix + name for name in listed)
+    held = [name for name in listed if value.get(name) is not None]
+    if not held:
+        out.append(f"exactly one of {listed_names} must be set, and none is")
+    elif len(held) > 1:
+        out.append(f"exactly one of {listed_names} must be set, and {', '.join(prefix + name for name in held)} are all set")
 
 
 def judge(document: object, schema: Mapping[str, Any]) -> list[str]:
