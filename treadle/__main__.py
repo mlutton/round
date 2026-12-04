@@ -1,10 +1,10 @@
 """The Treadle command line."""
 
-import subprocess
 import sys
 from pathlib import Path
 
-from treadle import place, schema
+from treadle import schema
+from treadle.shell import place
 from treadle.core import shapes
 
 USAGE = (
@@ -16,8 +16,8 @@ USAGE = (
 def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[0] == "place":
         try:
-            commit = place.make_place(Path(argv[1]), Path(argv[2]))
-        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            commit = place.make_place_from_item(Path(argv[1]), Path(argv[2]))
+        except (OSError, ValueError, place.PlaceError) as error:
             print(f"cannot make place: {error}", file=sys.stderr)
             return 1
         print(commit)

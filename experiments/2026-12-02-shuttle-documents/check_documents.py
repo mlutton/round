@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from treadle import schema  # noqa: E402
 from treadle.commands import substitute_support  # noqa: E402
-from treadle.place import make_place  # noqa: E402
+from treadle.shell.place import make_place_from_item as make_place  # noqa: E402
 
 SAMPLES = [
     ("clean", "samples/clean/item.json"),
