@@ -1,0 +1,387 @@
+"""Tests of treadle.shuttle against real version-12 records.
+
+The records under tests/data/shuttle were left by Shuttle's command driver, run with Shuttle's
+`main` of 2026-12-03 (record version 12): a plain command that ends with exit code 0, a plain
+command that ends with exit code 3 and writes to both output streams, a build run that changed one
+file and kept a statement, a build run whose program was not found, and a judge run that kept a
+statement. They are saved as Shuttle wrote them, with three substitutions so no path or host name
+of the machine that made them is kept: the folder the records were written to is `{records}`, the
+host name is `example-host`, and the program path in one reason text is `{program}`. The tests
+copy a set into a fresh folder and put that folder back in place of `{records}`; the kept files
+(output, statement) are byte for byte what Shuttle kept, so every hash in a record still holds.
+
+No Shuttle is needed: `run` is tested against a stand-in `shuttle` package that hands back one of
+the saved records. One test, skipped unless SHUTTLE_CHECKOUT names a Shuttle checkout, runs a plain
+command through the real one.
+"""
+
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "tests/data/shuttle"
+sys.path.insert(0, str(ROOT))
+
+from treadle import shuttle  # noqa: E402
+
+
+def copy_set(name: str, into: Path) -> Path:
+    """Copy one saved set into `into`, with the records folder put back. Returns the outcome record."""
+    into.mkdir(parents=True, exist_ok=True)
+    record = None
+    for source in sorted((DATA / name).iterdir()):
+        target = into / source.name
+        if source.name.endswith(".outcome.json"):
+            target.write_text(source.read_text().replace("{records}", str(into)))
+            record = target
+        else:
+            shutil.copy(source, target)
+    return record
+
+
+class TempCase(unittest.TestCase):
+    def setUp(self):
+        self._scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self._scratch.cleanup)
+        self.root = Path(self._scratch.name)
+
+    def refused(self, kind: str, record: Path):
+        with self.assertRaises(shuttle.RecordRefused) as caught:
+            shuttle.read_record(record)
+        self.assertEqual(caught.exception.kind, kind)
+
+
+class ReadRealRecords(TempCase):
+    def test_plain_exit_0(self):
+        result = shuttle.read_record(copy_set("plain-exit-0", self.root))
+        self.assertEqual((result.ending, result.exit_code, result.changed_nothing), ("ended_by_itself", 0, True))
+        self.assertEqual(result.commit_before, result.commit_after)
+        self.assertRegex(result.commit_after, r"^[0-9a-f]{40}$")
+        self.assertIsNone(result.statement)
+        self.assertEqual(result.output_tail, "")
+        self.assertEqual(result.record_sha256, shuttle.sha256_file(result.record_path))
+
+    def test_plain_exit_3_keeps_both_streams(self):
+        result = shuttle.read_record(copy_set("plain-exit-3", self.root))
+        self.assertEqual((result.ending, result.exit_code), ("ended_by_itself", 3))
+        self.assertEqual(result.output_tail, "err-text\nout-text\n")
+
+    def test_build_done_has_the_statement_and_the_change(self):
+        result = shuttle.read_record(copy_set("build-done", self.root))
+        self.assertEqual((result.ending, result.exit_code, result.changed_nothing), ("ended_by_itself", 0, False))
+        self.assertNotEqual(result.commit_before, result.commit_after)
+        self.assertEqual((result.files_added, result.files_changed, result.files_deleted), (0, 1, 0))
+        self.assertEqual(result.statement_state, "right_shape")
+        self.assertEqual(result.statement["claim"], "done")
+        self.assertEqual(set(result.reference_hashes), {"roles-builder-how-to-hand-back", "roles-builder-what-a-builder-does", "models-stand-in-wording"})
+        self.assertEqual(result.statement_sha256, shuttle.sha256_file(result.statement_path))
+
+    def test_build_that_could_not_start(self):
+        result = shuttle.read_record(copy_set("build-could-not-start", self.root))
+        self.assertEqual((result.ending, result.reason, result.exit_code), ("could_not_start", "tool_not_installed", None))
+        self.assertIsNone(result.commit_after)
+        self.assertIsNone(result.statement)
+
+    def test_judge_done_has_the_statement(self):
+        result = shuttle.read_record(copy_set("judge-done", self.root))
+        self.assertEqual(result.ending, "ended_by_itself")
+        self.assertTrue(result.statement["summary"].startswith("VERDICT: "))
+        self.assertIsInstance(result.statement["not_done_as_asked"], list)
+
+
+class Refusals(TempCase):
+    def edit(self, name: str, change) -> Path:
+        record = copy_set(name, self.root)
+        data = json.loads(record.read_text())
+        change(data)
+        record.write_text(json.dumps(data))
+        return record
+
+    def test_not_json(self):
+        record = copy_set("plain-exit-0", self.root)
+        for text in ("", "{", "not json at all", "\xff"):
+            record.write_text(text)
+            self.refused(shuttle.NOT_JSON, record)
+
+    def test_json_that_is_not_a_record_has_no_version(self):
+        record = copy_set("plain-exit-0", self.root)
+        for text in ("[]", "12", "null", '{"header": []}', "{}"):
+            record.write_text(text)
+            self.refused(shuttle.UNKNOWN_VERSION, record)
+
+    def test_unknown_versions(self):
+        for version in (0, 1, 11, 13, "12", 12.0, True, None, [12]):
+            record = self.edit("plain-exit-0", lambda d, v=version: d["header"].update(record_version=v))
+            self.refused(shuttle.UNKNOWN_VERSION, record)
+
+    def test_version_is_refused_before_any_other_field_is_read(self):
+        def change(data):
+            data["header"]["record_version"] = 13
+            data["receipt"] = "this is not a receipt"
+
+        self.refused(shuttle.UNKNOWN_VERSION, self.edit("build-done", change))
+
+    def test_version_is_refused_before_kept_files_are_looked_at(self):
+        record = self.edit("build-done", lambda d: d["header"].update(record_version=13))
+        for kept in self.root.glob("*.kept"):
+            kept.unlink()
+        self.refused(shuttle.UNKNOWN_VERSION, record)
+
+    def test_statement_hash_mismatch(self):
+        record = copy_set("build-done", self.root)
+        (self.root / "slugify-r04.statement.kept").write_text('{"claim": "done"}')
+        self.refused(shuttle.HASH_MISMATCH, record)
+
+    def test_standard_output_hash_mismatch(self):
+        record = copy_set("plain-exit-3", self.root)
+        (self.root / "plain-r01.standard-output.kept").write_text("changed\n")
+        self.refused(shuttle.HASH_MISMATCH, record)
+
+    def test_standard_error_hash_mismatch(self):
+        record = copy_set("plain-exit-3", self.root)
+        with (self.root / "plain-r01.standard-error.kept").open("a") as handle:
+            handle.write("more")
+        self.refused(shuttle.HASH_MISMATCH, record)
+
+    def test_kept_file_missing(self):
+        record = copy_set("build-done", self.root)
+        (self.root / "slugify-r04.statement.kept").unlink()
+        self.refused(shuttle.KEPT_FILE_UNUSABLE, record)
+
+    def test_kept_output_missing(self):
+        record = copy_set("plain-exit-0", self.root)
+        (self.root / "slugify-r02.standard-output.kept").unlink()
+        self.refused(shuttle.KEPT_FILE_UNUSABLE, record)
+
+    def test_kept_file_that_is_a_link(self):
+        record = copy_set("build-done", self.root)
+        kept = self.root / "slugify-r04.statement.kept"
+        real = self.root / "elsewhere"
+        shutil.move(kept, real)
+        kept.symlink_to(real)
+        self.refused(shuttle.KEPT_FILE_UNUSABLE, record)
+
+    def test_record_gives_no_hash(self):
+        def change(data):
+            data["receipt"]["executor"]["statement_hash"] = {"state": "none", "value": None}
+
+        self.refused(shuttle.KEPT_FILE_UNUSABLE, self.edit("build-done", change))
+
+    def test_statement_too_large(self):
+        record = copy_set("build-done", self.root)
+        with mock.patch.object(shuttle, "STATEMENT_CAP", 10):
+            self.refused(shuttle.KEPT_FILE_UNUSABLE, record)
+
+    def test_statement_that_matches_but_is_not_json(self):
+        record = copy_set("build-done", self.root)
+        kept = self.root / "slugify-r04.statement.kept"
+        kept.write_text("not json")
+        data = json.loads(record.read_text())
+        data["receipt"]["executor"]["statement_hash"]["value"] = shuttle.sha256_file(kept)
+        record.write_text(json.dumps(data))
+        self.refused(shuttle.NOT_JSON, record)
+
+    def test_one_named_error_for_every_refusal(self):
+        self.assertTrue(issubclass(shuttle.RecordRefused, Exception))
+        self.assertEqual(
+            {shuttle.NOT_JSON, shuttle.UNKNOWN_VERSION, shuttle.HASH_MISMATCH, shuttle.KEPT_FILE_UNUSABLE},
+            {"not_json", "unknown_version", "hash_mismatch", "kept_file_unusable"},
+        )
+
+
+def a_call(root: Path, purpose: str = "command", **more) -> shuttle.Call:
+    fields = dict(
+        request_id="item-r01",
+        purpose=purpose,
+        thread="item",
+        round=1,
+        place=root / "place",
+        argv=["/usr/bin/tool", "one", "two"],
+        time_limit_seconds=30,
+        changes_to_place=False,
+        records=root / "records",
+    )
+    fields.update(more)
+    return shuttle.Call(**fields)
+
+
+class Requests(TempCase):
+    def test_the_accepted_versions_are_stated(self):
+        self.assertEqual(shuttle.ACCEPTED_RECORD_VERSION, 12)
+        self.assertEqual(shuttle.ACCEPTED_INPUT_VERSION, 1)
+        self.assertEqual(shuttle.build_document(a_call(self.root))["format_version"], 1)
+
+    def test_the_three_kinds(self):
+        kinds = {p: shuttle.build_document(a_call(self.root, p))["kind"] for p in ("command", "role", "judge")}
+        self.assertEqual(kinds, {"command": "plain", "role": "build", "judge": "judge"})
+
+    def test_a_command_request(self):
+        document = shuttle.build_document(a_call(self.root))
+        self.assertEqual(document["executor"], {"name": "command", "settings": {"command": "/usr/bin/tool", "arguments": ["one", "two"]}})
+        self.assertEqual(document["changes_to_place"], "not")
+        self.assertEqual(document["place"], str(self.root / "place"))
+        self.assertEqual(document["records_location"], str(self.root / "records"))
+        self.assertEqual((document["request_id"], document["thread"], document["round"]), ("item-r01", "item", 1))
+        for absent in ("instruction", "references", "reach", "statement_location"):
+            self.assertNotIn(absent, document)
+
+    def test_a_role_request_carries_instruction_references_reach_and_statement_place(self):
+        reference_file = self.root / "role.md"
+        reference_file.write_text("the role\n")
+        call = a_call(
+            self.root,
+            "role",
+            changes_to_place=True,
+            instruction="do the work",
+            references=(shuttle.make_reference("role", reference_file),),
+            visible=(self.root / "seen",),
+            statement_path=self.root / "statement.json",
+        )
+        document = shuttle.build_document(call)
+        self.assertEqual(document["changes_to_place"], "allowed")
+        self.assertEqual(document["instruction_hash"], shuttle.sha256_text("do the work"))
+        self.assertEqual(
+            document["references"],
+            [{"name": "role", "path": str(reference_file), "hash": shuttle.sha256_file(reference_file), "size": 9, "hash_source": "caller"}],
+        )
+        self.assertEqual(document["reach"], {"visible": [str(self.root / "seen")]})
+        self.assertEqual(document["statement_location"], str(self.root / "statement.json"))
+
+    def test_unknown_purpose_is_refused(self):
+        with self.assertRaises(ValueError):
+            shuttle.build_document(a_call(self.root, "codex"))
+
+    def test_request_id_must_be_a_plain_name(self):
+        for bad in ("", "../x", "a/b", ".hidden", "a b", "-x"):
+            with self.assertRaises(ValueError, msg=bad):
+                shuttle.build_document(a_call(self.root, request_id=bad))
+
+
+# A stand-in `shuttle` package: `python3 -m shuttle run <document>` reads the document and either
+# copies one of the saved sets into its records folder or does what the case says.
+FAKE = '''
+import json, os, shutil, sys, time
+from pathlib import Path
+
+document = json.loads(Path(sys.argv[2]).read_text())
+case = {case!r}
+if case == "sleep":
+    Path({marker!r}).write_text(str(os.getpid()))
+    time.sleep(60)
+if case == "refuse":
+    print("shuttle: refused for a reason\\nmore", file=sys.stderr)
+    sys.exit(2)
+records = Path(document["records_location"])
+source = Path({source!r})
+for file in source.iterdir():
+    target = records / file.name.replace({old!r}, document["request_id"])
+    if file.name.endswith(".outcome.json"):
+        target.write_text(file.read_text().replace("{{records}}", str(records)).replace({old!r}, document["request_id"]))
+    else:
+        shutil.copy(file, target)
+Path({seen!r}).write_text(json.dumps(document))
+'''
+
+
+class Running(TempCase):
+    def fake(self, case: str, saved: str | None = None, old: str = "") -> Path:
+        shuttle_folder = self.root / "checkout"
+        (shuttle_folder / "shuttle").mkdir(parents=True)
+        (shuttle_folder / "shuttle/__init__.py").write_text("")
+        (shuttle_folder / "shuttle/__main__.py").write_text(
+            FAKE.format(
+                case=case,
+                marker=str(self.root / "pid"),
+                source=str(DATA / saved) if saved else "",
+                old=old,
+                seen=str(self.root / "seen.json"),
+            )
+        )
+        (self.root / "records").mkdir(exist_ok=True)
+        return shuttle_folder
+
+    def test_run_sends_the_document_and_reads_the_record(self):
+        checkout = self.fake("copy", "plain-exit-3", "plain-r01")
+        result = shuttle.run(a_call(self.root), checkout, self.root / "documents")
+        self.assertEqual((result.ending, result.exit_code), ("ended_by_itself", 3))
+        self.assertEqual(result.output_tail, "err-text\nout-text\n")
+        seen = json.loads((self.root / "seen.json").read_text())
+        self.assertEqual(seen, json.loads((self.root / "documents/item-r01.json").read_text()))
+        self.assertEqual(seen, shuttle.build_document(a_call(self.root)))
+
+    def test_run_raises_a_refused_record(self):
+        checkout = self.fake("copy", "build-done", "slugify-r04")
+        original = shuttle.read_record
+
+        def tamper(path):
+            (path.parent / "item-r01.statement.kept").write_text("{}")
+            return original(path)
+
+        with mock.patch.object(shuttle, "read_record", tamper):
+            with self.assertRaises(shuttle.RecordRefused) as caught:
+                shuttle.run(a_call(self.root, "role"), checkout, self.root / "documents")
+        self.assertEqual(caught.exception.kind, shuttle.HASH_MISMATCH)
+
+    def test_no_record_when_shuttle_refuses(self):
+        result = shuttle.run(a_call(self.root), self.fake("refuse"), self.root / "documents")
+        self.assertEqual(result.ending, "no_record")
+        self.assertEqual(result.reason_text, "shuttle: refused for a reason")
+
+    def test_the_cap_stops_a_call_that_does_not_return(self):
+        checkout = self.fake("sleep")
+        started = time.monotonic()
+        result = shuttle.run(a_call(self.root), checkout, self.root / "documents", cap_seconds=1)
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual(result.ending, "no_record")
+        self.assertIn("did not return within 1 seconds", result.reason_text)
+        pid = int((self.root / "pid").read_text())
+        time.sleep(0.2)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+
+    def test_the_cap_is_apart_from_the_runs_own_limit(self):
+        self.assertEqual(shuttle.CALL_CAP_SECONDS, 180)
+        document = shuttle.build_document(a_call(self.root, time_limit_seconds=5))
+        self.assertEqual(document["time_limit_seconds"], 5)
+        self.assertNotIn("cap", json.dumps(document))
+
+    @unittest.skipUnless(os.environ.get("SHUTTLE_CHECKOUT"), "SHUTTLE_CHECKOUT is not set")
+    def test_a_plain_command_through_the_real_shuttle(self):
+        import subprocess
+
+        place = self.root / "place"
+        place.mkdir()
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@invalid")
+        (place / "a.txt").write_text("hi\n")
+        for args in (["init", "-q", "."], ["add", "-A"], ["commit", "-qm", "base"]):
+            subprocess.run(["git", *args], cwd=place, env=env, check=True)
+        (self.root / "records").mkdir()
+        call = a_call(self.root, argv=["/usr/bin/sh", "-c", "echo out; exit 3"], time_limit_seconds=30)
+        result = shuttle.run(call, Path(os.environ["SHUTTLE_CHECKOUT"]), self.root / "documents")
+        self.assertEqual((result.ending, result.exit_code, result.output_tail), ("ended_by_itself", 3, "out\n"))
+
+
+class OnlyThisModuleTalksToShuttle(unittest.TestCase):
+    WORDS = re.compile(
+        r"format_version|record_version|records_location|fingerprint_|statement_hash|statement_location"
+        r"|standard_output_kept|ended_by_itself|could_not_start|\"-m\", \"shuttle\"|refs/shuttle|\.outcome\.json"
+    )
+
+    def test_no_other_module_names_a_shuttle_field(self):
+        for path in sorted((ROOT / "treadle").glob("*.py")):
+            if path.name == "shuttle.py":
+                continue
+            self.assertIsNone(self.WORDS.search(path.read_text()), path.name)
+
+
+if __name__ == "__main__":
+    unittest.main()

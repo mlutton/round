@@ -1,0 +1,417 @@
+{
+  "header": {
+    "record_id": "c05ffd8615e142bca3ea7330c1aa7e04",
+    "record_type": "outcome",
+    "time": "2026-12-04T04:52:11.267+00:00",
+    "request_id": "slugify-r07",
+    "thread": "slug-requests",
+    "round": 1,
+    "parent_session": "none",
+    "asked_by": "none",
+    "kind": "judge",
+    "executor_name": "command",
+    "record_version": 12
+  },
+  "receipt": {
+    "ending": {
+      "ending": {
+        "state": "value",
+        "value": "ended_by_itself"
+      },
+      "reason": {
+        "state": "none",
+        "value": null
+      },
+      "failed_step": {
+        "state": "none",
+        "value": null
+      },
+      "reason_text": {
+        "state": "none",
+        "value": null
+      },
+      "receipt_id": {
+        "state": "value",
+        "value": "1c9e692f92574021af72f7a9d7d6020b"
+      },
+      "everything_stopped": {
+        "state": "value",
+        "value": true
+      }
+    },
+    "execution": {
+      "execution_version": {
+        "state": "value",
+        "value": "0.0.1"
+      },
+      "host": {
+        "state": "value",
+        "value": "example-host"
+      },
+      "started_at": {
+        "state": "value",
+        "value": "2026-12-04T04:52:11.164+00:00"
+      },
+      "ended_at": {
+        "state": "value",
+        "value": "2026-12-04T04:52:11.221+00:00"
+      },
+      "observed_runtime": {
+        "state": "not built",
+        "value": null
+      },
+      "duration_gates_seconds": {
+        "state": "value",
+        "value": 4.8140063881874084e-06
+      },
+      "duration_opening_freeze_seconds": {
+        "state": "value",
+        "value": 0.004377999983262271
+      },
+      "duration_executor_seconds": {
+        "state": "value",
+        "value": 0.05752258701249957
+      },
+      "duration_closing_freeze_seconds": {
+        "state": "value",
+        "value": 0.0403801390202716
+      },
+      "duration_delivery_seconds": {
+        "state": "not built",
+        "value": null
+      },
+      "input_hash": {
+        "state": "value",
+        "value": "66ba2da40901e589bb06ec5d5c9b562d4582a8ff79aaaa65dc3df289c5d39807"
+      },
+      "reference_hashes": {
+        "state": "value",
+        "value": {
+          "roles-judge-how-to-give-a-verdict": "fbb2ae64d904ff17e2342093fa9d5e5b72dd2b2e0ebb5920d20e564825666358",
+          "roles-judge-what-a-judge-does": "55a1a04e2bb5199f4e697c08cbddcd142cf421c2d29d9f8029fa9229550cc52b",
+          "models-stand-in-wording": "a87e1f33eb5d85633e3a3ce2a2c50b18e86495e9b5d39e3e031b8c10d24877be"
+        }
+      },
+      "fingerprint_before": {
+        "state": "value",
+        "value": "96bf9f2fdda9e16feb85169a22677cd56c6afb55"
+      },
+      "fingerprint_after": {
+        "state": "value",
+        "value": "96bf9f2fdda9e16feb85169a22677cd56c6afb55"
+      },
+      "changed_nothing": {
+        "state": "value",
+        "value": true
+      },
+      "files_added": {
+        "state": "value",
+        "value": 0
+      },
+      "files_changed": {
+        "state": "value",
+        "value": 0
+      },
+      "files_deleted": {
+        "state": "value",
+        "value": 0
+      },
+      "files_list_kept_file": {
+        "state": "not built",
+        "value": null
+      },
+      "delivered": {
+        "state": "not built",
+        "value": null
+      },
+      "delivery_branch": {
+        "state": "not built",
+        "value": null
+      },
+      "delivery_branch_reason": {
+        "state": "not built",
+        "value": null
+      },
+      "exit_code": {
+        "state": "value",
+        "value": 0
+      },
+      "signal": {
+        "state": "cannot tell",
+        "value": null
+      },
+      "peak_memory_bytes": {
+        "state": "not built",
+        "value": null
+      },
+      "processor_time_seconds": {
+        "state": "not built",
+        "value": null
+      },
+      "session_file_kept_at": {
+        "state": "none",
+        "value": null
+      },
+      "standard_output_kept": {
+        "state": "value",
+        "value": {
+          "kept_at": "{records}/slugify-r07.standard-output.kept",
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "standard_error_kept": {
+        "state": "value",
+        "value": {
+          "kept_at": "{records}/slugify-r07.standard-error.kept",
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_statement_file_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_standard_output_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_standard_error_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_standard_output_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_standard_error_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "statement_asked_by": {
+        "state": "value",
+        "value": "single_call"
+      },
+      "setup_part": {
+        "state": "value",
+        "value": {
+          "asked": false,
+          "reason": "kind_without_setup_call",
+          "ended": null,
+          "answer": "no_answer",
+          "seconds": null
+        }
+      },
+      "instruction_part": {
+        "state": "value",
+        "value": {
+          "asked": true,
+          "reason": null,
+          "ended": "by_itself",
+          "answer": "no_answer",
+          "seconds": 0.05752258701249957
+        }
+      },
+      "closing_part": {
+        "state": "value",
+        "value": {
+          "asked": false,
+          "reason": "kind_without_closing_call",
+          "ended": null,
+          "answer": "no_answer",
+          "seconds": null
+        }
+      },
+      "anomalies": {
+        "state": "none",
+        "value": null
+      },
+      "teardown_failure": {
+        "state": "none",
+        "value": null
+      },
+      "stop_reason": {
+        "state": "none",
+        "value": null
+      },
+      "stop_asker": {
+        "state": "none",
+        "value": null
+      },
+      "setup_questions_version": {
+        "state": "none",
+        "value": null
+      },
+      "closing_questions_version": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_cached": {
+        "state": "none",
+        "value": null
+      }
+    },
+    "executor_driver": {
+      "executor_driver_name": {
+        "state": "value",
+        "value": "command"
+      },
+      "executor_driver_version": {
+        "state": "value",
+        "value": "1"
+      },
+      "tool_version": {
+        "state": "none",
+        "value": null
+      },
+      "model": {
+        "state": "none",
+        "value": null
+      },
+      "effort": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "activity": {
+        "state": "none",
+        "value": null
+      },
+      "session_id": {
+        "state": "none",
+        "value": null
+      },
+      "refused_actions": {
+        "state": "none",
+        "value": null
+      },
+      "quota_level": {
+        "state": "none",
+        "value": null
+      },
+      "vendor_limit_reached": {
+        "state": "none",
+        "value": null
+      },
+      "vendor_limit_reset": {
+        "state": "none",
+        "value": null
+      },
+      "tool_made_own_commits": {
+        "state": "value",
+        "value": false
+      },
+      "load_lists_differ": {
+        "state": "none",
+        "value": null
+      },
+      "load_lists_kept_file": {
+        "state": "none",
+        "value": null
+      },
+      "changed_self_loaded_file": {
+        "state": "none",
+        "value": null
+      },
+      "waiting_question": {
+        "state": "none",
+        "value": null
+      }
+    },
+    "executor": {
+      "statement_state": {
+        "state": "value",
+        "value": "right_shape"
+      },
+      "statement_hash": {
+        "state": "value",
+        "value": "cd0444de66beee3dd912740784c74984444d99b0dcffe9464eecc396d6674e32"
+      },
+      "statement_location": {
+        "state": "value",
+        "value": "{records}/slugify-r07.statement.kept"
+      },
+      "claim": {
+        "state": "value",
+        "value": "done"
+      }
+    }
+  }
+}

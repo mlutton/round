@@ -15,6 +15,7 @@ version 0 and will change.
 
 - `treadle/data/item.json` and `treadle/data/outcome.json`: the two shapes, held as data.
 - `treadle/schema.py`: the one parser that reads those files and judges a document against one.
+- `treadle/shuttle.py`: the one module that builds Shuttle requests and reads Shuttle's records. It reads record version 12 and writes input version 1, checks every kept file against the hash in its record, and raises one error, `RecordRefused`, for a record that is not JSON, an unknown version or a hash that does not match.
 - A command that says whether a file has the shape:
 
 ```
