@@ -41,15 +41,14 @@ FIXTURE_ENVIRONMENT = {
     "GIT_AUTHOR_DATE": FIXTURE_DATE,
     "GIT_COMMITTER_DATE": FIXTURE_DATE,
 }
-# What git is run with beyond the ledger's options: no network prompt, no rewriting of files,
-# and any commit asked for by its id (a closing commit may hang off no reference).
+# What git is run with beyond the ledger's options: no rewriting of files, and protocol version 2,
+# which is what lets a commit that hangs off no reference be fetched by its id.
 GIT_OPTIONS = (
     *ledger.GIT_OPTIONS,
     "-c", "core.autocrlf=false",
     "-c", "core.fileMode=true",
     "-c", "core.symlinks=true",
     "-c", "protocol.version=2",
-    "-c", "uploadpack.allowAnySHA1InWant=true",
 )
 
 
@@ -222,45 +221,60 @@ def git_failure(command: str, stderr: str) -> Refusal:
 @dataclass(frozen=True)
 class Removal:
     name: str
-    action: str  # "tree": a real folder, removed without following a link inside; "unlink": a link or file, removed itself
+    action: str  # "tree": a real folder, removed entry by entry; "unlink": a link or file, removed itself
 
 
-def plan_removal(places_real: str, name: object, parent_real: str, kind: str) -> Removal | Refusal:
-    """Remove one entry of the places folder. It must be directly in that folder, by a checked name.
+def plan_removal(name: object, kind: str) -> Removal | Refusal:
+    """Remove one entry of the places folder, by a checked name.
 
-    `kind` is what the shell saw without following a link: folder, link, other or missing. A link
-    is removed as a link; what it points at is never touched.
+    `kind` is what the shell saw, without following a link, relative to the open places folder:
+    folder, link, other or missing. A link is removed as a link; what it points at is never touched.
     """
     refusal = check_place_id(name)
     if refusal:
         return refusal
-    if parent_real != places_real:
-        return _refuse(UNSAFE, "outside_places", f"{name} is not directly in the places folder")
     if kind == "missing":
         return _refuse(UNSAFE, "not_there", f"{name} is not there")
     return Removal(str(name), "tree" if kind == "folder" else "unlink")
 
 
+def plan_entry(kind: str, device: int, places_device: int) -> str | Refusal:
+    """What to do with an entry met while removing a place: "descend" into a folder, or "unlink" anything else.
+
+    A folder on another device than the places folder (a mount) is never entered.
+    """
+    if kind != "folder":
+        return "unlink"
+    if device != places_device:
+        return _refuse(UNSAFE, "other_device", "a folder on another device is inside the place; it is not entered")
+    return "descend"
+
+
+def check_reference_unused(exists: bool, reference: str) -> Refusal | None:
+    """A run id is used once: its reference must not exist before the closing commit is fetched."""
+    if exists:
+        return _refuse(MISMATCH, "run_id_reused", f"{reference} already exists; a run id is used once")
+    return None
+
+
 @dataclass(frozen=True)
 class Sweep:
     remove: tuple[Removal, ...]
-    left: tuple[str, ...]  # names kept alive by the caller, or not a name Treadle gives a place
+    left: tuple[str, ...]  # named alive by the caller, or not a name Treadle gives a place
 
 
-def plan_sweep(
-    places_real: str, entries: Iterable[tuple[str, str]], keep: Collection[str] = ()
-) -> Sweep:
-    """Which entries of the places folder an abandoned pick left: every one not in `keep`.
+def plan_sweep(entries: Iterable[tuple[str, str]], keep: Collection[str]) -> Sweep:
+    """Which entries of the places folder to remove: every one not in `keep`.
 
-    `entries` are (name, kind). A name that is not in the form Treadle gives a place is left
-    alone and reported, not removed.
+    `keep` is every live place, all lines of work; the caller must give it. `entries` are
+    (name, kind). A name that is not in the form Treadle gives a place is left alone and reported.
     """
     remove, left = [], []
     for name, kind in sorted(entries):
         if name in keep or check_place_id(name):
             left.append(name)
             continue
-        plan = plan_removal(places_real, name, places_real, kind)
+        plan = plan_removal(name, kind)
         if isinstance(plan, Refusal):
             left.append(name)
         else:

@@ -152,10 +152,12 @@ class NextPlaceTests(Base):
         folder, base = self.first()
         closing = close(folder, "out.txt", "changed\n")
         place.keep_closing(self.state, "fixture:fx", "p1", "run-1", closing)
-        # the same run id and another commit: git refuses to move the reference
+        # the same run id and another commit, a child of the first as well as not: refused by the core
         later = close(folder, "more.txt", "more\n")
-        with self.assertRaises(place.PlaceError):
-            place.keep_closing(self.state, "fixture:fx", "p1", "run-1", later)
+        for other in (later, base):
+            with self.assertRaises(place.PlaceError) as caught:
+                place.keep_closing(self.state, "fixture:fx", "p1", "run-1", other)
+            self.assertEqual(caught.exception.refusal.code, "run_id_reused")
         clone = self.state / "clones" / "fixture" / "fx.git"
         self.assertEqual(git(clone, "rev-parse", "refs/treadle/run/run-1"), closing)
 
@@ -182,6 +184,8 @@ class ReadBackGuardTests(Base):
             with self.assertRaises(place.PlaceError) as caught:
                 place.keep_closing(self.state, "fixture:fx", "p1", "run-1", closing)
         self.assertEqual(caught.exception.refusal.code, "head_is_not_closing_commit")
+        clone = self.state / "clones" / "fixture" / "fx.git"
+        self.assertEqual(git(clone, "for-each-ref", "refs/treadle/run"), "")  # the refused keep left no reference
 
 
 class RelativePathTests(Base):
@@ -190,16 +194,32 @@ class RelativePathTests(Base):
         os.chdir(self.root)
         self.addCleanup(os.chdir, here)
         folder, commit = place.first_place(Path("state"), "r1", {"fixture": "fx"}, Path("items"))
-        close(folder, "out.txt", "x\n")
-        closing = git(folder, "rev-parse", "HEAD") if False else commit
+        closing = close(folder, "out.txt", "x\n")
+        self.assertNotEqual(closing, commit)
         place.keep_closing(Path("state"), "fixture:fx", "r1", "run-1", closing)
         again = place.next_place(Path("state"), "fixture:fx", "r2", closing)
         self.assertEqual(git(again, "rev-parse", "HEAD"), closing)
+        self.assertEqual((again / "out.txt").read_text(), "x\n")
 
     def test_the_fixture_clone_keeps_no_scratch_index(self):
         self.first()
         clone = self.state / "clones" / "fixture" / "fx.git"
         self.assertEqual([n for n in os.listdir(clone) if n.startswith("index") or n == "treadle-index"], [])
+
+
+class FixtureLinkTests(Base):
+    def test_a_link_at_any_segment_of_a_fixture_path_is_refused(self):
+        outside = self.root / "outside"
+        (outside / "sub").mkdir(parents=True)
+        (outside / "sub" / "f.txt").write_text("x\n")
+        os.symlink(outside, self.items / "via")
+        for fixture in ("via/sub", "via"):
+            with self.assertRaises(place.PlaceError, msg=fixture):
+                place.first_place(self.state, "p9", {"fixture": fixture}, self.items)
+        (self.items / "real").mkdir()
+        os.symlink(outside / "sub", self.items / "real" / "last")
+        with self.assertRaises(place.PlaceError):
+            place.first_place(self.state, "p9", {"fixture": "real/last"}, self.items)
 
 
 class RemovalTests(Base):
@@ -237,14 +257,14 @@ class RemovalTests(Base):
         os.symlink(outside, self.state / "places" / "evil")
         os.symlink(outside / "keep.txt", self.state / "places" / "evil-file")
         plan = place.sweep(self.state, keep={"alive"})
-        self.assertEqual(sorted(r.name for r in plan.remove), ["evil", "evil-file", "old-1"])
+        self.assertEqual(sorted(plan.removed), ["evil", "evil-file", "old-1"])
         self.assertEqual(sorted(os.listdir(self.state / "places")), ["alive"])
         self.assertEqual((outside / "keep.txt").read_text(), "keep\n")
 
     def test_the_sweep_leaves_a_name_that_is_not_ours(self):
         self.first("old-1")
         (self.state / "places" / "Not Ours").mkdir()
-        plan = place.sweep(self.state)
+        plan = place.sweep(self.state, keep=())
         self.assertEqual(plan.left, ("Not Ours",))
         self.assertTrue((self.state / "places" / "Not Ours").is_dir())
 
@@ -254,7 +274,7 @@ class RemovalTests(Base):
         (outside / "victim").mkdir()
         os.symlink(outside, self.state / "places")
         with self.assertRaises(place.PlaceError):
-            place.sweep(self.state)
+            place.sweep(self.state, keep=())
         with self.assertRaises(place.PlaceError):
             place.remove_place(self.state, "victim")
         self.assertTrue((outside / "victim").is_dir())
@@ -288,6 +308,84 @@ class CommandTests(Base):
         self.assertEqual(results[0], results[1])
         self.assertEqual((self.root / "one" / "run").stat().st_mode & 0o777, 0o755)
         self.assertEqual(git(self.root / "one", "for-each-ref"), "")
+
+
+class RemovalSafetyTests(Base):
+    def make_victim(self):
+        victim = self.root / "victim"
+        (victim / "p4").mkdir(parents=True)
+        (victim / "p4" / "precious").write_text("keep\n")
+        return victim
+
+    def test_swapping_places_for_a_link_mid_removal_does_not_leave_it(self):
+        from unittest import mock
+
+        victim = self.make_victim()
+        self.first("p4")
+        real = place._remove_entry
+        swapped = []
+
+        def swap_then_remove(parent_fd, name, device):
+            if not swapped:
+                swapped.append(True)
+                os.rename(self.state / "places", self.state / "places-moved")
+                os.symlink(victim, self.state / "places")
+            return real(parent_fd, name, device)
+
+        with mock.patch.object(place, "_remove_entry", swap_then_remove):
+            place.remove_place(self.state, "p4")
+        self.assertEqual((victim / "p4" / "precious").read_text(), "keep\n")
+        self.assertFalse((self.state / "places-moved" / "p4").exists())  # it removed its own place
+
+    def test_a_folder_on_another_device_is_not_entered(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        outside = self.root / "outside"
+        outside.mkdir()
+        self.first("p1")
+        (self.state / "places" / "p1" / "mnt").mkdir()
+        (self.state / "places" / "p1" / "mnt" / "inside").write_text("keep\n")
+        real = os.lstat
+
+        def fake(path, *args, **kwargs):
+            seen = real(path, *args, **kwargs)
+            if path == "mnt":
+                return SimpleNamespace(st_mode=seen.st_mode, st_dev=seen.st_dev + 1, st_ino=seen.st_ino)
+            return seen
+
+        with mock.patch.object(place.os, "lstat", fake):
+            with self.assertRaises(place.PlaceError) as caught:
+                place.remove_place(self.state, "p1")
+        self.assertIn("another device", caught.exception.refusal.message)
+        self.assertEqual((self.state / "places" / "p1" / "mnt" / "inside").read_text(), "keep\n")
+
+    def test_a_read_only_folder_inside_a_place_is_removed(self):
+        folder, _ = self.first("p1")
+        (folder / "ro" / "deeper").mkdir(parents=True)
+        (folder / "ro" / "deeper" / "f").write_text("x\n")
+        (folder / "ro" / "deeper").chmod(0o500)
+        (folder / "ro").chmod(0o500)
+        place.remove_place(self.state, "p1")
+        self.assertFalse(os.path.lexists(folder))
+
+    def test_one_stuck_place_does_not_stop_the_sweep(self):
+        from unittest import mock
+
+        self.first("a-stuck")
+        self.first("b-fine")
+        real = os.rmdir
+
+        def stuck(path, *args, **kwargs):
+            if path == "a-stuck":
+                raise PermissionError(13, "Permission denied")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(place.os, "rmdir", stuck):
+            report = place.sweep(self.state, keep=())
+        self.assertEqual(report.removed, ("b-fine",))
+        self.assertEqual([name for name, _ in report.failed], ["a-stuck"])
+        self.assertTrue((self.state / "places" / "b-fine").exists() is False)
 
 
 if __name__ == "__main__":

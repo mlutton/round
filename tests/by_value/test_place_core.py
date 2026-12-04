@@ -93,26 +93,37 @@ class GuardTests(unittest.TestCase):
 
 
 class RemovalTests(unittest.TestCase):
-    P = "/s/places"
-
     def test_a_folder_is_a_tree_and_a_link_or_file_is_unlinked(self):
-        self.assertEqual(core.plan_removal(self.P, "a", self.P, "folder"), core.Removal("a", "tree"))
-        self.assertEqual(core.plan_removal(self.P, "a", self.P, "link"), core.Removal("a", "unlink"))
-        self.assertEqual(core.plan_removal(self.P, "a", self.P, "other"), core.Removal("a", "unlink"))
+        self.assertEqual(core.plan_removal("a", "folder"), core.Removal("a", "tree"))
+        self.assertEqual(core.plan_removal("a", "link"), core.Removal("a", "unlink"))
+        self.assertEqual(core.plan_removal("a", "other"), core.Removal("a", "unlink"))
 
-    def test_removal_never_leaves_the_places_folder(self):
-        self.assertEqual(core.plan_removal(self.P, "a", "/elsewhere", "folder").code, "outside_places")
-        for name in ("..", "a/b", "/etc", ".", "A"):
-            self.assertIsInstance(core.plan_removal(self.P, name, self.P, "folder"), core.Refusal, name)
-        self.assertEqual(core.plan_removal(self.P, "a", self.P, "missing").code, "not_there")
+    def test_removal_takes_only_a_checked_name(self):
+        for name in ("..", "a/b", "/etc", ".", "A", "", None):
+            self.assertIsInstance(core.plan_removal(name, "folder"), core.Refusal, name)
+        self.assertEqual(core.plan_removal("a", "missing").code, "not_there")
+
+    def test_a_folder_on_another_device_is_never_entered(self):
+        self.assertEqual(core.plan_entry("folder", 7, 7), "descend")
+        self.assertEqual(core.plan_entry("folder", 8, 7).code, "other_device")
+        for kind in ("link", "other"):
+            self.assertEqual(core.plan_entry(kind, 8, 7), "unlink")
+
+    def test_a_reused_run_id_is_refused_whatever_the_commit(self):
+        self.assertIsNone(core.check_reference_unused(False, "refs/treadle/run/a"))
+        self.assertEqual(core.check_reference_unused(True, "refs/treadle/run/a").code, "run_id_reused")
 
     def test_sweep_removes_what_is_not_kept(self):
-        plan = core.plan_sweep(self.P, [("a", "folder"), ("b", "folder"), ("c", "link")], keep={"b"})
+        plan = core.plan_sweep([("a", "folder"), ("b", "folder"), ("c", "link")], keep={"b"})
         self.assertEqual(plan.remove, (core.Removal("a", "tree"), core.Removal("c", "unlink")))
         self.assertEqual(plan.left, ("b",))
 
+    def test_sweep_needs_keep(self):
+        with self.assertRaises(TypeError):
+            core.plan_sweep([("a", "folder")])
+
     def test_sweep_leaves_a_name_that_is_not_ours(self):
-        plan = core.plan_sweep(self.P, [("Odd Name", "folder"), (".hidden", "folder")])
+        plan = core.plan_sweep([("Odd Name", "folder"), (".hidden", "folder")], keep=())
         self.assertEqual(plan.remove, ())
         self.assertEqual(plan.left, (".hidden", "Odd Name"))
 

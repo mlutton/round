@@ -1,13 +1,15 @@
 """Working clones and places on disk: the effects of the decisions in `treadle.core.place`.
 
 This module resolves paths, runs git (isolated from the caller's global config and hooks), makes and removes folders, and reports. It decides nothing the core could decide.
-Removal never leaves the state folder's `places/` folder and never follows a link: a link is
-unlinked as itself, and a real folder is removed with `shutil.rmtree`, which does not follow a
-link inside it.
+Removal works on one open descriptor of the `places/` folder, opened without following a link;
+every look, unlink and removal is relative to it, so it cannot leave that folder even if the
+folder's path is swapped meanwhile. A link is unlinked as itself, never followed, and a folder
+on another device (a mount) is never entered.
 """
 
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 from collections.abc import Collection, Mapping
@@ -51,6 +53,14 @@ def _git(cwd: str | Path, *args: str, extra: Mapping[str, str] | None = None) ->
     if done.returncode != 0:
         raise PlaceError(core.git_failure(args[0], done.stderr))
     return done.stdout.strip()
+
+
+def _git_succeeds(cwd: str | Path, *args: str) -> bool:
+    try:
+        _git(cwd, *args)
+    except PlaceError:
+        return False
+    return True
 
 
 def _kind(path: Path) -> str:
@@ -142,9 +152,9 @@ def make_place(state: Path, clone: Path, place_id: str, commit: str) -> Path:
     The place shows no reference, and no commit that is not an ancestor of this one.
     """
     state, clone = _real(state), _real(clone)
-    places = _folder(state, core.PLACES)
     _ok(core.check_place_id(place_id))
-    folder = places / place_id
+    os.close(_open_places(state))  # made if missing, never a link
+    folder = state / core.PLACES / place_id
     commands = _ok(core.place_commands(str(clone), commit))
     folder.mkdir()  # fails if the place exists: a place is never reused
     try:
@@ -172,9 +182,11 @@ def first_place(state: Path, place_id: str, place: Mapping, items: Path, outcome
     source = _ok(core.source_of(place, outcome_repository))
     clone = ensure_clone(state, source.repository)
     if source.fixture is not None:
-        fixture = items / source.fixture
-        if _kind(fixture) != "folder":
-            raise PlaceError(core._refuse(core.FORM, "fixture_not_a_folder", f"fixture is not a folder: {fixture}"))
+        fixture = items
+        for segment in source.fixture.split("/"):  # a link at any segment is refused, not only the last
+            fixture = fixture / segment
+            if _kind(fixture) != "folder":
+                raise PlaceError(core._refuse(core.FORM, "fixture_not_a_folder", f"fixture is not a plain folder (a link or missing): {fixture}"))
         commit = snapshot_fixture(clone, fixture)
     else:
         commit = source.commit
@@ -196,11 +208,16 @@ def keep_closing(state: Path, repository: str, place_id: str, run_id: str, closi
     state = _real(state)
     clone = ensure_clone(state, repository)
     _ok(core.check_place_id(place_id))
-    place = _folder(state, core.PLACES) / place_id
+    place = state / core.PLACES / place_id
     args = _ok(core.fetch_closing_args(str(place), run_id, closing))
-    _git(clone, *args)
     reference = _ok(core.run_reference(run_id))
-    _ok(core.check_head(_git(clone, "rev-parse", "--verify", f"{reference}^{{commit}}"), closing))
+    _ok(core.check_reference_unused(_git_succeeds(clone, "show-ref", "--verify", "--quiet", reference), reference))
+    _git(clone, *args)
+    try:
+        _ok(core.check_head(_git(clone, "rev-parse", "--verify", f"{reference}^{{commit}}"), closing))
+    except PlaceError:
+        _git_succeeds(clone, "update-ref", "-d", reference)  # the reference was ours; a refused keep leaves none
+        raise
     return reference
 
 
@@ -216,35 +233,96 @@ def next_place(state: Path, repository: str, place_id: str, closing: str) -> Pat
 # Removal
 
 
+def _open_places(state: Path) -> int:
+    """Open the state folder's `places/` folder (made if missing) without following a link; return its descriptor."""
+    state_fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        try:
+            os.mkdir(core.PLACES, dir_fd=state_fd)
+        except FileExistsError:
+            pass
+        try:
+            return os.open(core.PLACES, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=state_fd)
+        except OSError as error:  # a link, or not a folder
+            raise PlaceError(core._refuse(core.UNSAFE, "not_a_folder", f"{state / core.PLACES} must be a real folder: {error.strerror}")) from error
+    finally:
+        os.close(state_fd)
+
+
+def _kind_of(mode: int) -> str:
+    return "folder" if stat.S_ISDIR(mode) else "link" if stat.S_ISLNK(mode) else "other"
+
+
+def _remove_entry(parent_fd: int, name: str, places_device: int) -> None:
+    """Remove one entry relative to an open folder. Never follows a link; never enters another device."""
+    seen = os.lstat(name, dir_fd=parent_fd)
+    action = _ok(core.plan_entry(_kind_of(seen.st_mode), seen.st_dev, places_device))
+    if action == "unlink":
+        os.unlink(name, dir_fd=parent_fd)
+        return
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+    try:
+        now = os.fstat(fd)
+        if (now.st_dev, now.st_ino) != (seen.st_dev, seen.st_ino):
+            raise PlaceError(core._refuse(core.UNSAFE, "swapped", f"{name} changed while it was being removed"))
+        if now.st_mode & 0o700 != 0o700:
+            os.fchmod(fd, now.st_mode | 0o700)  # a read-only folder inside a place: made writable by descriptor
+        for child in os.listdir(fd):
+            _remove_entry(fd, child, places_device)
+    finally:
+        os.close(fd)
+    os.rmdir(name, dir_fd=parent_fd)
+
+
+def _remove_in(places_fd: int, name: str) -> None:
+    """Remove one named entry of the open places folder; any failure is a PlaceError."""
+    try:
+        kind = "missing"
+        try:
+            kind = _kind_of(os.lstat(name, dir_fd=places_fd).st_mode)
+        except FileNotFoundError:
+            pass
+        _ok(core.plan_removal(name, kind))
+        _remove_entry(places_fd, name, os.fstat(places_fd).st_dev)
+    except (OSError, RecursionError) as error:
+        raise PlaceError(core._refuse(core.FAILED, "not_removed", f"{name} could not be removed: {error}")) from error
+
+
 def remove_place(state: Path, place_id: str) -> None:
     """Remove one place. It stays inside `places/`, and a link is unlinked, never followed."""
-    places = _folder(_real(state), core.PLACES)
-    places_real = os.path.realpath(places)
-    entry = Path(places_real) / str(place_id)
-    plan = _ok(core.plan_removal(places_real, place_id, os.path.realpath(entry.parent), _kind(entry)))
-    _carry_out(entry, plan)
+    places_fd = _open_places(_real(state))
+    try:
+        _remove_in(places_fd, place_id)
+    finally:
+        os.close(places_fd)
 
 
-def _carry_out(entry: Path, plan: core.Removal) -> None:
-    if plan.action == "tree":
-        shutil.rmtree(entry)  # does not follow a link inside; refuses a link at the top
-    else:
-        os.unlink(entry)
+@dataclass(frozen=True)
+class SweepReport:
+    removed: tuple[str, ...]
+    left: tuple[str, ...]  # kept alive, or not a name Treadle gives a place
+    failed: tuple[tuple[str, str], ...]  # (name, why): one stuck place does not stop the others
 
 
-def sweep(state: Path, keep: Collection[str] = ()) -> core.Sweep:
-    """Remove the places an abandoned pick left: every entry not named in `keep`.
+def sweep(state: Path, keep: Collection[str]) -> SweepReport:
+    """Remove every place not named in `keep`. The caller passes every live place, of every line of work.
 
-    The caller names what is alive. Returns the core's plan: what was removed and what was left.
+    Which places belong to which pick is the run ticket's to tie; this removes what it is not told to keep.
     """
-    places = _folder(_real(state), core.PLACES)
-    places_real = os.path.realpath(places)
-    root = Path(places_real)
-    entries = [(entry.name, _kind(entry)) for entry in root.iterdir()]
-    plan = core.plan_sweep(places_real, entries, keep)
-    for removal in plan.remove:
-        _carry_out(root / removal.name, removal)
-    return plan
+    places_fd = _open_places(_real(state))
+    try:
+        entries = [(name, _kind_of(os.lstat(name, dir_fd=places_fd).st_mode)) for name in os.listdir(places_fd)]
+        plan = core.plan_sweep(entries, keep)
+        removed, failed = [], []
+        for removal in plan.remove:
+            try:
+                _remove_in(places_fd, removal.name)
+                removed.append(removal.name)
+            except PlaceError as error:
+                failed.append((removal.name, error.refusal.message))
+        return SweepReport(tuple(removed), plan.left, tuple(failed))
+    finally:
+        os.close(places_fd)
 
 
 # The first command: a place from an item's fixture
