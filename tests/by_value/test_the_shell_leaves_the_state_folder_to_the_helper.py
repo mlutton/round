@@ -26,12 +26,18 @@ The routes that remain unclaimed:
 - A method is judged by its name, whatever its receiver, and on every chain, including one read off a name a Treadle
   module imported (`state_folder.Path.unlink`): the names in `BANNED_METHODS` are the public `pathlib.Path` methods
   that reach the disk on Python 3.11 through 3.14 (including `move`, `copy`, `move_into`, `copy_into`, `walk`,
-  `is_junction`, `owner`, `group`). A method of another class that shares a name is flagged too (rename it, or list it
-  with a reason). A reference counts as a call (`rep = Path.replace`). `.replace` passes only as a call with exactly
-  two plain positional arguments (`str.replace(old, new)`); any other use is `Path.replace` and must be listed.
-- A private attribute (`_name`) on any receiver other than `self` or `cls` is listed like a call, so `Path(p)._delete()`
-  and a class-pattern keyword `_delete=` fail until listed with a reason. A private method of `Path` that a future
-  Python adds is covered by this rule; a public one is not known until added to `BANNED_METHODS`.
+  `is_junction`, `owner`, `group`) and `replace`. A reference counts as a call (`rep = Path.replace`). `replace` has
+  no shape rule: a `str.replace` call is listed in `ALLOWED_CALLS` like any other. A method of another class that
+  shares a name is flagged too (rename it, or list it with a reason). A public `Path` method a later Python adds is
+  not known until it is added to `BANNED_METHODS`.
+- A private attribute (`_name`) on any receiver other than `self` or `cls` is listed like a call. `self` and `cls` are
+  trusted only where the structure makes them a class's own state: the first parameter of a function directly in a
+  class body, never rebound (an assignment, `for`, `with`, `except`, walrus, comprehension, `import`, `def`, `class`,
+  `global` or a match capture of that name, or a parameter of that name anywhere else, is refused). A class may have
+  only a built-in exception, `object`, a class of its own module, a Treadle class or `ALLOWED_BASES` as a base, never
+  a `pathlib`, `os`, `io`, `shutil` or `tempfile` class (so no subclass of `Path` inherits private disk methods), and
+  no class keyword. A private `Path` method is therefore reached only through a receiver the check lists.
+- Every keyword of a class pattern is refused, whatever its name: each reads an attribute.
 - Names off an object whose type is not known from source: a method not on the list, called on a value that reaches
   the disk by another route (a callable or a `Path` handed in), is not seen. Only the attribute names in
   `DOOR_ATTRIBUTES` (a module an object hands out: `.os`, `.sys`, `.parser`) are refused on any receiver.
@@ -47,6 +53,7 @@ real shell. These tests make no folder and start no process.
 """
 
 import ast
+import builtins
 import sys
 import unittest
 from collections import Counter
@@ -96,7 +103,7 @@ ALLOWED_NAMES = {
     "subprocess": frozenset({"Popen", "run", "CompletedProcess", "TimeoutExpired"}),
     "sys": frozenset({"executable", "argv"}),
     "tempfile": frozenset(),
-    "typing": frozenset({"Any"}),
+    "typing": frozenset({"Any", "NamedTuple"}),
 }
 # In these modules a name in all capitals is a constant (`os.O_RDWR`, `signal.SIGTERM`, `subprocess.PIPE`), no call.
 CONSTANT_MODULES = frozenset({"os", "errno", "fcntl", "signal", "stat", "subprocess"})
@@ -127,7 +134,7 @@ BANNED_METHODS = frozenset(
         "is_dir", "is_file", "is_symlink", "is_mount", "is_junction", "is_socket", "is_fifo", "is_block_device",
         "is_char_device", "exists", "lstat", "stat", "chmod", "lchmod", "rename", "touch", "glob", "rglob",
         "symlink_to", "hardlink_to", "link_to", "readlink", "resolve", "samefile", "walk", "owner", "group",
-        "copy", "copy_into", "move", "move_into", "listdir", "scandir", "makedirs", "rmtree",
+        "copy", "copy_into", "move", "move_into", "replace", "listdir", "scandir", "makedirs", "rmtree",
     }
 )  # fmt: skip
 
@@ -143,6 +150,17 @@ BANNED_DYNAMIC_BUILTINS = frozenset(
     {"getattr", "setattr", "delattr", "eval", "exec", "compile", "__import__", "globals", "locals", "vars", "breakpoint"}
 )
 DUNDERS_ALLOWED = frozenset({"__init__", "__enter__", "__exit__", "__name__", "__file__"})
+
+# `self` and `cls` are trusted for a class's own private state only where the structure makes them what they say:
+# the first parameter of a function directly in a class body, never rebound (see `_judge_structure`).
+OWN_NAMES = frozenset({"self", "cls"})
+
+# The base classes a shell class may have, besides a built-in exception, `object` and a class of this module or of
+# another Treadle module. A class whose base is anything else from the standard library, `Path` and its kin included,
+# inherits what the check cannot see.
+ALLOWED_BASES = {
+    "typing.NamedTuple": "a plain record",
+}
 
 # Where a call of a wrapped function outside the helper is allowed: (module, enclosing function, call) -> (how
 # many, why its path is not under the state folder, or what holds it today). A method is written with a leading
@@ -285,6 +303,7 @@ def check_source(source: str, module: str) -> tuple[list[str], Counter]:
     problems: list[str] = []
     found: Counter = Counter()
     aliases = _aliases(tree, module, problems)
+    _judge_structure(tree, aliases, problems)
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
 
     def enclosing(node: ast.AST) -> str:
@@ -301,12 +320,84 @@ def check_source(source: str, module: str) -> tuple[list[str], Counter]:
             _judge_name(node, aliases, parents, enclosing, found, problems, line)
         elif isinstance(node, ast.Attribute):
             _judge_attribute(node, aliases, parents, enclosing, found, problems, line)
-        elif isinstance(node, ast.MatchClass):
-            for attr in node.kwd_attrs:  # a class pattern reads each keyword as an attribute
-                _judge_method_name(attr, node, enclosing, found, problems, line)
+        elif isinstance(node, ast.MatchClass) and node.kwd_attrs:
+            problems.append(f"{line} a class pattern with keywords ({', '.join(node.kwd_attrs)}) reads each as an attribute; match by position or test the value")
         elif isinstance(node, ast.arg) and node.arg in BANNED_DYNAMIC_BUILTINS | BANNED_CALL_BUILTINS:
             problems.append(f"{line} takes a parameter named {node.arg}; it hides a built-in the check judges")
     return problems, found
+
+
+def _binding_names(node: ast.AST) -> list[str]:
+    """The names a node binds, other than as a plain `Name` in a store context."""
+    if isinstance(node, ast.ExceptHandler):
+        return [node.name] if node.name else []
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return [node.name]
+    if isinstance(node, ast.alias):
+        return [(node.asname or node.name).split(".")[0]]
+    if isinstance(node, (ast.MatchAs, ast.MatchStar)):
+        return [node.name] if node.name else []
+    if isinstance(node, ast.MatchMapping):
+        return [node.rest] if node.rest else []
+    if isinstance(node, (ast.Global, ast.Nonlocal)):
+        return list(node.names)
+    return []
+
+
+def _judge_structure(tree: ast.Module, aliases: dict[str, str], problems: list[str]) -> None:
+    """`self` and `cls` mean a method's first parameter and nothing else; a class has no outside base.
+
+    So a private attribute read on `self` or `cls` is always a class's own state, and a class cannot inherit what
+    the check cannot see (`class P(Path)` has `Path`'s private disk methods on `self`).
+    """
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    local_classes = {node.name for node in ast.walk(tree) if isinstance(node, ast.ClassDef)}
+    for node in ast.walk(tree):
+        line = f"line {getattr(node, 'lineno', 0)}:"
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            if node.id in OWN_NAMES:
+                problems.append(f"{line} rebinds {node.id}; it is only a method's first parameter")
+            if node.id in local_classes:
+                problems.append(f"{line} rebinds the class name {node.id}")
+        for name in _binding_names(node):
+            if name in OWN_NAMES:
+                problems.append(f"{line} binds {name} other than as a parameter")
+            elif name in local_classes and not isinstance(node, ast.ClassDef):
+                problems.append(f"{line} rebinds the class name {name}")
+        if isinstance(node, ast.arg) and node.arg in OWN_NAMES:
+            owner = parents.get(parents.get(node))  # an `arg`'s parent is the `arguments`, whose parent is the function
+            first = None
+            if isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                positional = [*owner.args.posonlyargs, *owner.args.args]
+                first = positional[0] if positional else None
+            in_class = isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)) and isinstance(parents.get(owner), ast.ClassDef)
+            if not (in_class and first is node):
+                problems.append(f"{line} {node.arg} is a parameter other than the first of a method; it is refused so that self and cls mean one thing")
+        if isinstance(node, ast.ClassDef):
+            _judge_bases(node, aliases, local_classes, problems, line)
+
+
+def _judge_bases(node: ast.ClassDef, aliases: dict[str, str], local_classes: set[str], problems: list[str], line: str) -> None:
+    if node.keywords:
+        problems.append(f"{line} class {node.name} has class keywords (a metaclass or more); they are refused")
+    for base in node.bases:
+        if isinstance(base, ast.Name) and base.id not in aliases:
+            builtin = getattr(builtins, base.id, None)
+            if base.id == "object" or (isinstance(builtin, type) and issubclass(builtin, BaseException)) or base.id in local_classes:
+                continue
+            problems.append(f"{line} class {node.name} has the base {base.id}, which is not a built-in exception, object or a class of this module")
+            continue
+        resolved = _resolve(base, aliases) if isinstance(base, (ast.Name, ast.Attribute)) else None
+        if resolved is None:
+            problems.append(f"{line} class {node.name} has a base the check cannot resolve; it is refused")
+        elif resolved in ALLOWED_BASES:
+            continue
+        elif resolved.split(".")[0] == "treadle" and resolved.rsplit(".", 1)[1] != "Path" and not any(
+            segment in STDLIB for segment in resolved.split(".")[1:]
+        ):
+            continue
+        else:
+            problems.append(f"{line} class {node.name} has the base {resolved}, which is not on the list of bases (ALLOWED_BASES)")
 
 
 def _judge_name(node, aliases, parents, enclosing, found, problems, line) -> None:
@@ -343,17 +434,6 @@ def _judge_method_name(attr, node, enclosing, found, problems, line, own=False) 
         found[(enclosing(node), "." + attr)] += 1
 
 
-def _is_str_replace(node: ast.Attribute, parent) -> bool:
-    """`.replace` as a call with exactly two plain positional arguments: `str.replace`, never `Path.replace`."""
-    return (
-        isinstance(parent, ast.Call)
-        and parent.func is node
-        and len(parent.args) == 2
-        and not parent.keywords
-        and not any(isinstance(arg, ast.Starred) for arg in parent.args)
-    )
-
-
 def _judge_attribute(node, aliases, parents, enclosing, found, problems, line) -> None:
     attr = node.attr
     base = _resolve(node.value, aliases)
@@ -372,11 +452,7 @@ def _judge_attribute(node, aliases, parents, enclosing, found, problems, line) -
             elif not _is_allowed_name(base, attr):
                 problems.append(f"{line} uses {resolved}, which is not on the allow-list of names of {base}")
             return
-    if attr == "replace":  # a reference to it, or a call that is not plainly str.replace(old, new), is Path.replace
-        if not _is_str_replace(node, parents.get(node)):
-            found[(enclosing(node), ".replace")] += 1
-        return
-    own = isinstance(node.value, ast.Name) and node.value.id in ("self", "cls")
+    own = isinstance(node.value, ast.Name) and node.value.id in OWN_NAMES  # bound only as a method's first parameter
     _judge_method_name(attr, node, enclosing, found, problems, line, own)
 
 
@@ -534,11 +610,12 @@ class TheRoutesAroundTheListsAreClosed(unittest.TestCase):
             with self.subTest(source):
                 self.assertFailsWith(source, name)
 
-    def test_a_class_pattern_keyword_is_an_attribute_read(self):
-        source = "from pathlib import Path\n\ndef f(p):\n    match Path(p):\n        case Path(mkdir=mk):\n            mk()\n"
-        self.assertFailsWith(source, "call(s) of .mkdir")
-        self.assertFailsWith("def f(p):\n    match p:\n        case object(os=o):\n            return o\n", "hands out a module")
-        self.assertFailsWith("def f(p):\n    match p:\n        case object(__class__=o):\n            return o\n", "starts with __")
+    def test_every_class_pattern_keyword_is_refused_whatever_its_name(self):
+        for name in ("mkdir", "replace", "rename", "_delete", "os", "__class__", "anything", "x"):
+            with self.subTest(name):
+                source = f"from pathlib import Path\n\ndef f(p):\n    match Path(p):\n        case Path({name}=k):\n            k()\n"
+                self.assertFailsWith(source, "class pattern with keywords")
+        self.assertEqual(self.problems("def f(p):\n    match p:\n        case (a, b):\n            return a\n        case {'k': v}:\n            return v\n"), [])
 
     def test_os_functions_nobody_listed_fail(self):
         for name in ("lockf", "setxattr", "removexattr", "system", "posix_spawn", "posix_fallocate", "writev",
@@ -550,10 +627,6 @@ class TheRoutesAroundTheListsAreClosed(unittest.TestCase):
         for method in ("move", "copy", "copy_into", "move_into", "is_junction", "is_socket", "is_fifo", "owner", "group", "walk"):
             with self.subTest(method):
                 self.assertFailsWith(f"from pathlib import Path\n\ndef f(p, q):\n    Path(p).{method}(q)\n", f"call(s) of .{method}")
-
-    def test_replace_with_one_argument_is_a_path_call_and_with_more_is_a_string_call(self):
-        self.assertFailsWith("def f(p, q):\n    p.replace(q)\n", "call(s) of .replace")
-        self.assertEqual(self.problems("def f(s):\n    return s.replace('a', 'b')\n"), [])
 
     def test_a_module_handed_out_by_an_object_fails(self):
         self.assertFailsWith("def f(p):\n    return p.parser.os\n", "hands out a module")
@@ -576,21 +649,92 @@ class TheRoutesAroundTheListsAreClosed(unittest.TestCase):
     def test_a_private_attribute_of_another_object_is_listed_not_free(self):
         for source in ("from pathlib import Path\n\ndef f(p):\n    Path(p)._delete()\n",
                        "from pathlib import Path\n\ndef f(p, q):\n    Path(q)._copy_from(Path(p))\n",
-                       "from pathlib import Path\n\ndef f(p):\n    match Path(p):\n        case Path(_delete=d):\n            d()\n"):
+                       ):
             with self.subTest(source):
                 self.assertFailsWith(source, "call(s) of ._")
         self.assertEqual(self.problems("class C:\n    def f(self):\n        return self._x\n    @classmethod\n    def g(cls):\n        return cls._y\n"), [])
 
-    def test_replace_is_str_replace_only_as_a_call_with_two_plain_arguments(self):
+    def test_every_use_of_replace_is_counted_whatever_its_shape(self):
         for source in ("from pathlib import Path\n\ndef f(p, q):\n    Path(p).replace(target=q)\n",
                        "from pathlib import Path\n\ndef f(p, q):\n    Path(p).replace(*[q])\n",
                        "from pathlib import Path\n\ndef f(p, q):\n    rep = Path.replace\n    rep(Path(p), q)\n",
+                       "from pathlib import Path\n\ndef f(p, q):\n    Path.replace(Path(p), q)\n",
+                       "from treadle.shell import state_folder\n\ndef f(p, q):\n    state_folder.Path.replace(state_folder.Path(p), q)\n",
                        "def f(p, q):\n    p.replace(q)\n",
-                       "def f(s):\n    return s.replace('a', 'b', 1)\n",
-                       "def f(s, a):\n    return s.replace(*a)\n"):
+                       "def f(s):\n    return s.replace('a', 'b')\n",
+                       "def f(s):\n    return s.replace('a', 'b', 1)\n"):
             with self.subTest(source):
                 self.assertFailsWith(source, "call(s) of .replace")
+
+    def test_a_listed_replace_passes_as_any_listed_call_does(self):
+        key = ("treadle.shell.planted", "f", ".replace")
+        self.addCleanup(ALLOWED_CALLS.pop, key, None)
+        ALLOWED_CALLS[key] = (1, "a planted reason: a string, not a path")
         self.assertEqual(self.problems("def f(s):\n    return s.replace('a', 'b')\n"), [])
+
+    def test_self_and_cls_are_trusted_only_as_the_first_parameter_of_a_method(self):
+        for source in (
+            "from pathlib import Path\n\nclass P(Path):\n    def gone(self):\n        self._delete()\n",
+            "from pathlib import Path\n\ndef f(p):\n    self = Path(p)\n    self._delete()\n",
+            "def f(self):\n    self._delete()\n",
+            "from pathlib import Path\n\ndef f(p):\n    (lambda self: self._delete())(Path(p))\n",
+            "from pathlib import Path\n\ndef f(p):\n    for cls in [Path(p)]:\n        cls._delete()\n",
+            "from pathlib import Path\n\ndef f(p):\n    with Path(p) as self:\n        self._delete()\n",
+            "from pathlib import Path\n\ndef f(p):\n    try:\n        pass\n    except Exception as self:\n        pass\n",
+            "from pathlib import Path\n\ndef f(p):\n    if (self := Path(p)):\n        self._delete()\n",
+            "from pathlib import Path\n\ndef f(p):\n    return [self._delete() for self in [Path(p)]]\n",
+            "class C:\n    def m(x, self):\n        return self._y\n",
+            "class C:\n    def m(*self):\n        return 1\n",
+            "class C:\n    def m(this, *, self=None):\n        return 1\n",
+            "class C:\n    def m(self):\n        def inner(self):\n            return self._y\n        return inner\n",
+            "class C:\n    def m(self):\n        self = 1\n",
+            "class C:\n    def m(self):\n        import os as self\n",
+            "class C:\n    def m(self):\n        def self(): pass\n",
+            "class C:\n    def m(self):\n        match 1:\n            case x as self:\n                pass\n",
+            "def f(p):\n    global self\n",
+        ):
+            with self.subTest(source):
+                self.assertTrue(self.problems(source), source)
+
+    def test_a_class_with_only_its_own_state_still_passes(self):
+        source = ("class E(Exception):\n    def __init__(self, m):\n        super().__init__(m)\n        self._m = m\n"
+                  "    @classmethod\n    def make(cls):\n        return cls._k\n"
+                  "class F(E):\n    def go(self):\n        return self._m\n")
+        self.assertEqual(self.problems(source), [])
+
+    def test_a_class_with_a_base_from_outside_is_refused(self):
+        for base, imports in (
+            ("Path", "from pathlib import Path\n"),
+            ("pathlib.Path", "import pathlib\n"),
+            ("pathlib.PurePath", "import pathlib\n"),
+            ("os.PathLike", "import os\n"),
+            ("io.IOBase", ""),
+            ("shutil.Error", "import shutil\n"),
+            ("tempfile.TemporaryDirectory", "import tempfile\n"),
+            ("subprocess.Popen", "import subprocess\n"),
+            ("json.JSONDecodeError", "import json\n"),
+            ("state_folder.Path", "from treadle.shell import state_folder\n"),
+            ("Path[str]", "from pathlib import Path\n"),
+            ("make_base()", ""),
+            ("dict", ""),
+            ("list", ""),
+            ("Unknown", ""),
+        ):
+            with self.subTest(base):
+                source = f"{imports}\nclass P({base}):\n    def m(self):\n        return 1\n"
+                self.assertTrue(any("base" in p for p in self.problems(source)), (base, self.problems(source)))
+
+    def test_a_class_name_cannot_be_rebound_to_something_else(self):
+        self.assertTrue(self.problems("from pathlib import Path\n\nclass A(Exception):\n    pass\n\nA = Path\n\nclass B(A):\n    def m(self):\n        self._delete()\n"))
+
+    def test_a_metaclass_or_class_keyword_is_refused(self):
+        self.assertTrue(self.problems("class A(metaclass=type):\n    pass\n"))
+
+    def test_the_bases_that_are_allowed(self):
+        source = ("from typing import Any\nimport typing\nfrom treadle.shell.ledger import LedgerError\n\n"
+                  "class Local(Exception):\n    pass\n\nclass Child(LedgerError, Local):\n    pass\n\n"
+                  "class Rec(typing.NamedTuple):\n    a: int\n\nclass Plain(object):\n    pass\n\nclass Err(ValueError):\n    pass\n")
+        self.assertEqual(self.problems(source), [])
 
     def test_the_names_that_are_allowed_are_used_and_exact(self):
         self.assertEqual(self.problems("import os\nimport os.path\n\ndef f(a):\n    return os.path.join(a, os.environ['X']), os.O_RDWR, os.getpid()\n"), [])
