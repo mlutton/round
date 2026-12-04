@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 
 import pick  # noqa: E402
 import shuttle_link  # noqa: E402
+from treadle.core import ledger as ledger_core  # noqa: E402
 from treadle.shell import schema  # noqa: E402
 
 SAMPLE = json.loads((FOLDER / "sample/item.json").read_text())
@@ -54,7 +55,7 @@ class StandInForShuttle:
         text = ""
         if call.instruction is not None:
             text = call.instruction + f"\n\nWrite your statement as one JSON file at this exact path: {call.statement_path}\n"
-        done = subprocess.run(call.argv, cwd=call.place, input=text, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        done = subprocess.run(call.argv, cwd=call.place, env=ledger_core.git_environment(os.environ, os.devnull), input=text, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         result = shuttle_link.Result(ending="ended_by_itself", exit_code=done.returncode, output_tail=done.stderr + done.stdout)
         result.commit_before, result.commit_after = freeze(call.place, call.request_id)
         result.reference_hashes = {r.name: r.sha256 for r in call.references} or None
@@ -347,6 +348,7 @@ class LinkTests(unittest.TestCase):
 class StandInScriptTests(unittest.TestCase):
     def run_script(self, name, stdin, cwd, *args):
         return subprocess.run([str(FOLDER / "stand_in" / name), *args], input=stdin, text=True, cwd=cwd,
+                              env=ledger_core.git_environment(os.environ, os.devnull),
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def test_the_judge_script_reads_exit_codes_and_changes_nothing(self):

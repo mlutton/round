@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "tests/data/shuttle"
 sys.path.insert(0, str(ROOT))
 
+from treadle.core import ledger as ledger_core  # noqa: E402
 from treadle.core import shuttle as core  # noqa: E402
 from treadle.shell import shuttle as shell  # noqa: E402
 
@@ -276,7 +277,7 @@ class Running(TempCase):
 
         place = self.root / "place"
         place.mkdir()
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        env = ledger_core.git_environment(os.environ, os.devnull)
         env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@invalid")
         (place / "a.txt").write_text("hi\n")
         for args in (["init", "-q", "."], ["add", "-A"], ["commit", "-qm", "base"]):

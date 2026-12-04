@@ -9,13 +9,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from treadle.core import ledger as ledger_core
 from treadle.shell.inflight import InFlightRefused, LineHeld, LineOpen, begin_pick, line_report, try_lock
 from treadle.shell.ledger import Ledger, Settings
 
 
 def git(folder, *args):
-    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-    return subprocess.run(["git", *args], cwd=folder, env=env, check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", *args], cwd=folder, env=ledger_core.git_environment(os.environ, os.devnull), check=True, capture_output=True, text=True).stdout.strip()
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "repo:someone/project"
@@ -72,7 +72,7 @@ class Base(unittest.TestCase):
                  root=str(self.root), pick=pick, repo=REPO, line=line)
         )
         child = subprocess.Popen(
-            [sys.executable, "-c", CHILD, args], cwd=ROOT, env=dict(os.environ, PYTHONPATH=str(ROOT)),
+            [sys.executable, "-c", CHILD, args], cwd=ROOT, env={**ledger_core.git_environment(os.environ, os.devnull), "PYTHONPATH": str(ROOT)},
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         self.children.append(child)
@@ -150,7 +150,7 @@ class TwoProcessTests(Base):
                  root=str(self.root), pick=pick, repo=REPO, line=LINE)
         )
         child = subprocess.Popen(
-            [sys.executable, "-c", RACER, args], cwd=ROOT, env=dict(os.environ, PYTHONPATH=str(ROOT)),
+            [sys.executable, "-c", RACER, args], cwd=ROOT, env={**ledger_core.git_environment(os.environ, os.devnull), "PYTHONPATH": str(ROOT)},
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         self.children.append(child)
@@ -237,7 +237,7 @@ class LockTests(Base):
         files = sorted(p.name for p in (self.state / "locks").iterdir())
         self.assertEqual(files, ["repo%3Asomeone%2Fproject%2312.lock"])
         # A command the pick starts does not keep the lock when the pick ends.
-        sleeper = subprocess.Popen(["sleep", "30"])
+        sleeper = subprocess.Popen(["sleep", "30"], env=ledger_core.git_environment(os.environ, os.devnull))
         try:
             pick.release()
             fd = try_lock(self.state, LINE)

@@ -8,6 +8,7 @@ from pathlib import Path
 from contextlib import contextmanager
 from unittest import mock
 
+from treadle.core import ledger as ledger_core
 from treadle.shell.ledger import (
     FormRefused,
     Ledger,
@@ -26,9 +27,8 @@ COMMIT_B = "b" * 40
 
 
 def git(folder: Path, *args: str) -> str:
-    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     return subprocess.run(
-        ["git", *args], cwd=folder, env=env, check=True, capture_output=True, text=True
+        ["git", *args], cwd=folder, env=ledger_core.git_environment(os.environ, os.devnull), check=True, capture_output=True, text=True
     ).stdout.strip()
 
 
@@ -335,7 +335,7 @@ class LockTests(Base):
         )
         args = [str(self.ledger.path), str(self.state), str(self.checkout)]
         procs = [
-            subprocess.Popen([os.sys.executable, "-c", code, *args, tag], cwd=ROOT)
+            subprocess.Popen([os.sys.executable, "-c", code, *args, tag], cwd=ROOT, env=ledger_core.git_environment(os.environ, os.devnull))
             for tag in ("x", "y")
         ]
         self.assertEqual([p.wait(timeout=60) for p in procs], [0, 0])
@@ -394,7 +394,8 @@ class DamageTests(Base):
         with self.assertRaises(SettingsRefused):
             Ledger.open(Settings(foreign, self.state), checkout=self.checkout, git_ceiling=self.root)
         self.assertEqual((sorted(p.name for p in foreign.iterdir()), sorted(os.listdir(foreign / ".git"))), before)
-        self.assertEqual(subprocess.run(["git", "-C", str(foreign), "rev-parse", "--verify", "-q", "HEAD"]).returncode, 1)
+        self.assertEqual(subprocess.run(["git", "-C", str(foreign), "rev-parse", "--verify", "-q", "HEAD"],
+                                        env=ledger_core.git_environment(os.environ, os.devnull)).returncode, 1)
 
     def test_a_write_cannot_be_used_after_its_block(self):
         with self.ledger.write("x") as tx:
@@ -461,7 +462,7 @@ class FixRoundTests(Base):
         )
         fresh = self.root / "fresh-ledger"
         procs = [
-            subprocess.Popen([os.sys.executable, "-c", code, str(fresh), str(self.state), str(self.checkout)], cwd=ROOT)
+            subprocess.Popen([os.sys.executable, "-c", code, str(fresh), str(self.state), str(self.checkout)], cwd=ROOT, env=ledger_core.git_environment(os.environ, os.devnull))
             for _ in range(6)
         ]
         self.assertEqual([p.wait(timeout=60) for p in procs], [0] * 6)
