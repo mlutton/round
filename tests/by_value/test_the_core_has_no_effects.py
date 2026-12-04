@@ -13,21 +13,31 @@ A core module may:
   every use is `m.n` with `n` listed and nothing after it in the chain (so `json.codecs.open`,
   `dataclasses.sys` and `typing.get_type_hints` fail, though each module is allowed);
 - import other modules of `treadle.core`, and use what they define, but not the standard library
-  modules they import themselves (`ledger.json.codecs` fails: a module name read off a core module);
+  modules they import themselves (`ledger.json.codecs` fails: a module name read off a core module,
+  and so does `from treadle.core.ledger import json`);
 - not use any `treadle.` chain or import that leaves `treadle.core` (the shell, or a flat module);
+- not use a core module as a value (assigned, passed, put in a container, returned): only
+  `module.name` passes, as for the standard library;
+- not use a frame or generator attribute (`FRAME_ATTRIBUTES`), as an attribute or as a keyword of a
+  `match` class pattern;
 - not use an attribute or name that starts with `_`, with these exceptions: a single underscore
   on `self` or `cls` (a class's own private state), a bare name with one leading underscore (a
   module's own private helper, which is its own binding), and the dunders in `DUNDER_EXCEPTIONS`;
 - not mention a name in `FORBIDDEN_NAMES` (called, assigned, passed or taken as a parameter).
 
-What the check does not claim. It reads the source of the core's own statements. It does not stop
-an effect through an object the core is handed: a function that is given a `Path` and calls
-`path.read_text()`, or is given a callable and runs a command with it, passes, because no import or
-name of the effect appears in the core. Nor does it stop what a string is made to do at run time
-by a name it does not judge, or follow a value across modules. It keeps the effect out of what the
-core imports and names; that the shell hands the core only values, never an object that reaches the
-world, is held by review and by the rule in the README. Whether to close this further is the
-owner's to rule, and until it is ruled it is a known gap.
+What the check does not claim. It judges what a core module imports and names, never what its code
+does with an object it is handed. A core function given a `Path` that calls `path.read_text()`, or
+given a callable that runs a command, or a hook for `json.loads` or a `default_factory`, passes: no
+import or name of the effect appears in the core. What a reviewer looks for is exactly that: a core
+function that calls a method on a handed-in object whose result depends on the world (the disk, a
+process, the clock, the environment, a lock), or that hands such an object on. The shell hands the
+core values and plans, never an object that reaches the world. Also not claimed, because none of it
+reaches outside the process: text built from attributes by `str.format`, rebinding a forbidden name
+that is then never used, and changing an allowed module's own attributes (`json.loads = ...`). What
+is closed, and tested by planted sources: the reach through an allowed module, a core module's own
+imports, dunder and underscore attributes, frame and generator attributes, class-pattern keywords,
+and `treadle` chains that leave the core. Whether to close the first gap further is the owner's to
+rule, and until it is ruled it is a known gap.
 
 `check_source` is the checking logic: source text and a module's dotted name in, a list of
 problems out. The tests of the check feed it planted modules, and the last tests walk the real
@@ -52,7 +62,6 @@ CORE = ROOT / "treadle" / "core"
 # does, or read an attribute, a frame or a module's namespace, or evaluate a name, from text?
 ALLOWED_NAMES = {
     "collections.abc": frozenset({"Collection", "Iterable", "Mapping", "Sequence"}),  # annotations
-    "__future__": frozenset({"annotations"}),  # a compiler switch for annotations, no effect
     "dataclasses": frozenset({"dataclass", "field"}),  # plain records
     "hashlib": frozenset({"sha256"}),  # a hash of bytes it was handed
     "json": frozenset({"JSONDecodeError", "dumps", "loads"}),  # over values; files are the shell's
@@ -66,6 +75,19 @@ ROOT_PACKAGE = "treadle"
 
 # Module names that may not be read off a core module: whatever that module imported is its own.
 WORLD_MODULES = frozenset(sys.stdlib_module_names) | {ROOT_PACKAGE}
+
+# Attributes that reach a frame, and through it every local and global of the call stack.
+FRAME_ATTRIBUTES = frozenset(
+    {
+        "gi_frame", "cr_frame", "ag_frame", "tb_frame", "tb_next", "f_back", "f_locals", "f_globals",
+        "f_builtins", "f_code", "gi_code", "cr_code", "ag_code", "gi_yieldfrom", "cr_await", "ag_await",
+    }
+)
+
+# The modules of the core itself: none may be read off another core module or imported as a name
+# from one, so a core module is never handed on as a value that carries what it imported.
+CORE_MODULE_NAMES = frozenset(path.stem for path in CORE.rglob("*.py") if path.stem != "__init__")
+WORLD_MODULES = WORLD_MODULES | CORE_MODULE_NAMES
 
 # The dunders a core module may use, each with its reason. Every other name or attribute that
 # starts with `__` is refused (`__class__`, `__subclasses__`, `__globals__`, `__loader__`,
@@ -140,15 +162,19 @@ def _judge_imports(
             base = _from_base(node, module, is_package)
             for alias in node.names:
                 full = f"{base}.{alias.name}"
-                if alias.name.startswith("_"):
+                if alias.name in WORLD_MODULES and _in_core(base) and base != CORE_PACKAGE:
+                    problems.append(f"line {node.lineno}: imports the module {full} as a name; import the module itself")
+                elif alias.name.startswith("_"):
                     problems.append(f"line {node.lineno}: imports {full}; a name that starts with _ is private to its module")
                 elif alias.name == "*":
                     problems.append(f"line {node.lineno}: imports * from {base}; name what is used")
                 elif base in ALLOWED_NAMES:
                     if alias.name not in ALLOWED_NAMES[base]:
                         problems.append(f"line {node.lineno}: imports {full}, which is not on the allow-list")
+                elif base == CORE_PACKAGE:
+                    from_core.add(alias.asname or alias.name)  # a core module
                 elif _in_core(base) or full == CORE_PACKAGE:
-                    from_core.add(alias.asname or alias.name)
+                    continue
                 elif base == ROOT_PACKAGE or base.startswith(ROOT_PACKAGE + "."):
                     problems.append(f"line {node.lineno}: imports {full}, which is outside {CORE_PACKAGE}")
                 else:
@@ -165,6 +191,16 @@ def _dotted(node: ast.expr) -> str:
     return ".".join([node.id, *reversed(parts)]) if isinstance(node, ast.Name) else ""
 
 
+def _judge_attribute(attr: str, own: bool, line: str, problems: list[str]) -> None:
+    """The rules for an attribute read, or a keyword of a class pattern, which reads one."""
+    if attr in FRAME_ATTRIBUTES:
+        problems.append(f"{line} uses .{attr}; a frame or generator attribute is refused")
+    elif attr.startswith("__") and attr not in DUNDER_EXCEPTIONS:
+        problems.append(f"{line} uses .{attr}; an attribute that starts with __ is refused")
+    elif attr.startswith("_") and not attr.startswith("__") and not own:
+        problems.append(f"{line} uses .{attr}; a private attribute is read only on self or cls")
+
+
 def _judge_uses(tree: ast.AST, bound: dict[str, str], from_core: set[str], problems: list[str]) -> None:
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     for node in ast.walk(tree):
@@ -178,17 +214,18 @@ def _judge_uses(tree: ast.AST, bound: dict[str, str], from_core: set[str], probl
                 _judge_chain(node, parents, bound.get(node.id), problems, line)
             elif node.id in from_core:
                 parent = parents.get(node)
-                if isinstance(parent, ast.Attribute) and parent.value is node and parent.attr in WORLD_MODULES:
+                if not (isinstance(parent, ast.Attribute) and parent.value is node):
+                    problems.append(f"{line} uses the core module {node.id} as a value; use only {node.id}.name")
+                elif parent.attr in WORLD_MODULES:
                     problems.append(f"{line} reads the module {parent.attr} off the core module {node.id}")
         elif isinstance(node, ast.arg) and node.arg in FORBIDDEN_NAMES:
             problems.append(f"{line} mentions {node.arg}")
-        elif isinstance(node, ast.Attribute) and node.attr.startswith("_"):
-            dunder = node.attr.startswith("__")
+        elif isinstance(node, ast.Attribute):
             own = isinstance(node.value, ast.Name) and node.value.id in ("self", "cls")
-            if dunder and node.attr not in DUNDER_EXCEPTIONS:
-                problems.append(f"{line} uses .{node.attr}; an attribute that starts with __ is refused")
-            elif not dunder and not own:
-                problems.append(f"{line} uses .{node.attr}; a private attribute is read only on self or cls")
+            _judge_attribute(node.attr, own, line, problems)
+        elif isinstance(node, ast.MatchClass):
+            for attr in node.kwd_attrs:
+                _judge_attribute(attr, False, line, problems)
 
 
 def _judge_chain(name: ast.Name, parents: dict, module: str | None, problems: list[str], line: str) -> None:
@@ -203,7 +240,9 @@ def _judge_chain(name: ast.Name, parents: dict, module: str | None, problems: li
             while isinstance(parents.get(node), ast.Attribute) and parents[node].value is node:
                 node = parents[node]
                 chain.append(node.attr)
-            if len(chain) >= 2 and chain[1] in WORLD_MODULES:
+            if len(chain) < 2:
+                problems.append(f"{line} uses a core module as a value; use only module.name")
+            elif chain[1] in WORLD_MODULES:
                 problems.append(f"{line} reads the module {chain[1]} off the core module {chain[0]}")
         return
     if not onward:
@@ -286,7 +325,7 @@ class TheCheckFails(unittest.TestCase):
     def test_a_name_nobody_listed_fails_from_an_allowed_module(self):
         for statement in (
             "from typing import get_type_hints",
-            "from __future__ import division",
+            "from __future__ import annotations",
             "from json import codecs",
             "from re import enum",
             "from dataclasses import sys",
@@ -377,6 +416,50 @@ class TheCheckFails(unittest.TestCase):
 
     def test_the_private_exceptions_are_explained(self):
         self.assertTrue(PRIVATE_EXCEPTIONS and all(PRIVATE_EXCEPTIONS.values()))
+
+    def test_frame_and_generator_attributes_fail(self):
+        for source in (
+            "def f(p):\n    g = (x for x in [0])\n    return g.gi_frame.f_builtins['open'](p).read()",
+            "def f():\n    g = (x for x in [0])\n    return g.gi_frame.f_builtins['__import__']('os').getcwd()",
+            "def f(p):\n    g = (x for x in [0])\n    return g.gi_frame.f_globals['json'].codecs.open(p)",
+            "async def a():\n    yield 1\ndef f(): return a().ag_frame.f_builtins",
+            "async def a(): pass\ndef f(): return a().cr_frame.f_builtins",
+            "def f(e): return e.tb_next",
+            "def f(g): return g.gi_code",
+            "def f(fr): return fr.f_back",
+        ):
+            with self.subTest(source=source):
+                self.fails(source, "refused")
+
+    def test_a_class_pattern_keyword_is_an_attribute_read(self):
+        for source in (
+            "def f():\n    match ():\n        case object(__class__=t):\n            return t",
+            "def f():\n    match ():\n        case object(__base__=b):\n            return b",
+            "def f(p):\n    match (x for x in [0]):\n        case object(gi_frame=fr):\n            return fr.f_builtins['open'](p)",
+            "def f(x):\n    match x:\n        case object(_hidden=h):\n            return h",
+        ):
+            with self.subTest(source=source):
+                self.fails(source)
+        self.assertEqual(self.problems("def f(x):\n    match x:\n        case object(name=n):\n            return n\n"), [])
+
+    def test_a_core_module_is_never_a_value_nor_a_door_to_what_it_imported(self):
+        for source in (
+            "from treadle.core.ledger import json\ndef f(): return json.decoder.re.enum.sys.modules['os']",
+            "from treadle.core.ledger import json\ndef f(p): return json.codecs.open(p)",
+            "from treadle.core.ledger import re\ndef f(): return re.enum",
+            "from treadle.core.ledger import shapes\ndef f(): return shapes",
+            "from treadle.core import ledger\nm = ledger\ndef f(p): return m.json.codecs.open(p)",
+            "from treadle.core import ledger\ndef g(self): return self.json.codecs\nx = g(ledger)",
+            "from treadle.core import ledger\ndef f(p): return [ledger][0].json.codecs.open(p)",
+            "from treadle.core import ledger\ndef f(): return ledger",
+            "from . import ledger\nx = {'k': ledger}",
+            "import treadle.core.ledger as c\ndef f(): return (c,)",
+            "import treadle.core.ledger\nm = treadle.core.ledger",
+            "import treadle.core\nx = treadle.core",
+            "import treadle.core.ledger\ndef f(): return treadle.core.ledger.json.decoder",
+        ):
+            with self.subTest(source=source):
+                self.fails(source)
 
     def test_a_private_attribute_of_self_or_cls_passes(self):
         self.assertEqual(self.problems("class A:\n    def f(self): return self._x\n    @classmethod\n    def g(cls): return cls._y\n"), [])
