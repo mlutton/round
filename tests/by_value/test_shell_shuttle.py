@@ -278,7 +278,7 @@ class Running(TempCase):
         place = self.root / "place"
         place.mkdir()
         env = ledger_core.git_environment(os.environ, os.devnull)
-        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@invalid")
+        env.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@invalid", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@invalid")
         (place / "a.txt").write_text("hi\n")
         for args in (["init", "-q", "."], ["add", "-A"], ["commit", "-qm", "base"]):
             subprocess.run(["git", *args], cwd=place, env=env, check=True)

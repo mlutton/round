@@ -85,7 +85,7 @@ Every listed version must be installed: `pythonX.Y` on `PATH`, or one that `uv p
 
 Exit 0 means it passed, 1 that a stage failed, 2 that it could not run. The hosted job (`.github/workflows/check.yml`) runs the same file for every pull request, in one job per listed version, each running only its own (`TREADLE_CHECK_ONE_PYTHON=1`).
 
-A test that starts a process passes it `env=`, built from the caller's environment only with `treadle.core.ledger.git_environment(os.environ, os.devnull)`, which drops the caller's `GIT_` variables. `tests/by_value/test_no_test_passes_the_callers_environment.py` fails on a file under `tests/by_value/` that does otherwise; its header says what it does not follow.
+A test that starts a process passes it `env=`, built from the caller's environment only with `treadle.core.ledger.git_environment(os.environ, os.devnull)` (also named in `treadle.core.place`), which drops the caller's `GIT_` variables. `tests/by_value/test_no_test_passes_the_callers_environment.py` fails on a file under `tests/by_value/` that does otherwise; its header says what it does not follow.
 
 The commit hooks in `.githooks/` are switched on once per clone, with two lines:
 

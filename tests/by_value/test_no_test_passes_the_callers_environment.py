@@ -18,7 +18,8 @@ This reads every .py file under this folder and fails on:
 It guards against habit, not intent. It does not follow dynamic access
 (`getattr(os, "environ")`), an `os.environ` patched by `mock.patch.object`, an
 `env=` built from something that is not `os.environ`, other process starters
-(asyncio, pty), programs held in strings, or what the code under test does with
+(asyncio, pty, multiprocessing), a starter reached by another name
+(`run = subprocess.run`, `functools.partial`), programs held in strings, or what the code under test does with
 its own environment when a test calls it in this process.
 """
 
