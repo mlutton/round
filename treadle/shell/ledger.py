@@ -165,15 +165,18 @@ def _read_marker(folder: Path) -> str | None:
 
 def _run_git(cwd: str | Path, *args: str) -> subprocess.CompletedProcess:
     """The one place git is run. Its environment and options are the core's; the caller's own are dropped."""
-    return subprocess.run(
-        ["git", *core.GIT_OPTIONS, *args],
-        cwd=cwd,
-        env=core.git_environment(os.environ, os.devnull),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    try:
+        return subprocess.run(
+            ["git", *core.GIT_OPTIONS, *args],
+            cwd=cwd,
+            env=core.git_environment(os.environ, os.devnull),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+    except OSError as error:  # git is not there, or cwd is
+        raise WriteFailed(core.git_failure(args[0], str(error)).message) from error
 
 
 class Ledger:
@@ -195,6 +198,13 @@ class Ledger:
         An existing folder is accepted only if this module made it (core.check_marker).
         """
         path, _state = check_locations(settings, worked_on, checkout, git_ceiling)
+        try:
+            return cls._open_at(path, settings)
+        except OSError as error:
+            raise SettingsRefused(core.one_line(f"the ledger folder cannot be opened: {error}")) from error
+
+    @classmethod
+    def _open_at(cls, path: Path, settings: Settings) -> "Ledger":
         ledger = cls(path)
         path.mkdir(exist_ok=True)
         with ledger._locked():  # a lock on the folder itself: it makes no file in a folder we may refuse
@@ -203,7 +213,9 @@ class Ledger:
             has_head = git_kind == "folder" and ledger._succeeds("rev-parse", "--verify", "--quiet", "HEAD")
             plan = _ok(core.plan_open(git_kind, entries, _read_marker(path), has_head, settings.ledger))
             if plan.write_marker:  # before git init: the sign only this module leaves
-                (path / core.MARKER_FILE).write_text(core.MARKER_TEXT, encoding="utf-8")
+                fd = os.open(path / core.MARKER_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(core.MARKER_TEXT)
             if plan.init:
                 ledger._git("init", "--quiet", "--template=", "--object-format=sha1", "--initial-branch=main")
             if plan.commit:

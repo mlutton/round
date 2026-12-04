@@ -182,12 +182,12 @@ class FailureTests(Base):
             self.skipTest("a read-only folder stops nothing for root")
         objects = self.ledger.path / ".git" / "objects"
         folders = [objects, *[p for p in objects.rglob("*") if p.is_dir()]]
-        for folder in folders:
-            folder.chmod(0o500)
         try:
+            for folder in folders:
+                folder.chmod(0o500)
             yield
         finally:
-            for folder in folders:
+            for folder in [objects, *[p for p in objects.rglob("*") if p.is_dir()]]:
                 folder.chmod(0o700)
 
     def test_a_forced_commit_failure_is_loud_and_leaves_nothing(self):
@@ -363,6 +363,15 @@ class DamageTests(Base):
         (path / "LEDGER").write_text("treadle-ledger/1\n")
         Ledger.open(Settings(path, self.state), checkout=self.checkout, git_ceiling=self.root)
         self.assertEqual(git(path, "rev-list", "--count", "HEAD"), "1")
+
+    def test_a_marker_that_is_a_link_is_never_written_through(self):
+        path = self.root / "l4"
+        path.mkdir()
+        target = self.root / "elsewhere"
+        (path / "LEDGER").symlink_to(target)
+        with self.assertRaises(SettingsRefused):
+            Ledger.open(Settings(path, self.state), checkout=self.checkout, git_ceiling=self.root)
+        self.assertFalse(target.exists())
 
     def test_a_foreign_git_init_with_no_commit_is_refused_untouched(self):
         foreign = self.root / "foreign"

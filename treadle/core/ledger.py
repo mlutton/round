@@ -552,7 +552,9 @@ GIT_FIXED = {
     "GIT_COMMITTER_NAME": "treadle",
     "GIT_COMMITTER_EMAIL": "treadle@invalid",
 }
-GIT_OPTIONS = ("-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false")
+GIT_OPTIONS = (
+    "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "core.fsmonitor=false",
+)
 
 
 def git_environment(environ: Mapping[str, str], null_device: str) -> dict[str, str]:
