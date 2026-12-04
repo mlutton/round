@@ -42,15 +42,16 @@ The routes that remain unclaimed:
   rest) are in `BANNED_METHODS` and counted on every receiver, `self` and `cls` included, so a class that inherits
   one, or a method called through its class with a `Path`, gains nothing. A test compares the two lists with every
   private name in `dir(pathlib.Path)` and `dir(pathlib.PurePath)` on the running Python, and fails on a name nobody
-  judged; the fixed lists cover 3.11 through 3.14 so the check is the same on each version.
+  judged; the fixed lists cover 3.11 through 3.14 (each name judged against that version's standard-library source, and the test run on each of the four).
 - Any other private attribute (`_name`) on a receiver other than `self` or `cls` is listed like a call, except the
   `typing.NamedTuple` API (`NAMEDTUPLE_API`, none of which `Path` has; a test holds that). `self` and `cls` are
   trusted only for a class's own private state that is not a banned name, and only as the first parameter of a
   function directly in a class body that is not a `@staticmethod`, never rebound.
 - A class may have only a built-in exception, `object`, a class of its own module, a Treadle class or `ALLOWED_BASES`
-  as a base, no class keyword, and no class written inside a class. A base is judged by its name, so no built-in name,
-  imported name or class of the module may be bound a second time in any form (assignment, parameter, `for`, `with`,
-  `except`, walrus, comprehension, `import ... as`, `def`, `class`, `global`, match capture).
+  as a base, no class keyword, and no class written inside a class. A base is judged by its name, so a name used as a base
+  in the module (or the root of a dotted base), `object` and the built-in exception names may not be bound a second
+  time in any form; every other name (`type`, `id`, `input`, a field, a local) is free. The forms: assignment, parameter, `for`, `with`,
+  `except`, walrus, comprehension, `import ... as`, `def`, `class`, `global`, match capture.
 - Expected listings: code that touches no disk but uses a banned name needs an `ALLOWED_CALLS` entry or a rewrite
   (`text.replace(a, b)`, `moment.replace(tzinfo=...)`, `os.environ.copy()`, `dict.copy()`), and so does a class with a
   standard-library base other than `NamedTuple` or an exception, and a class pattern with keywords.
@@ -62,7 +63,7 @@ The routes that remain unclaimed:
   through the helper, what it does there is its own. Git runs in clones and places by their paths.
 - `Folder.fd` is a raw descriptor; the check does not follow what a shell module does with a descriptor except through
   the `os` names above (`os.close` is allowed, `os.read`, `os.write`, `os.fstat` and the rest are wrapped).
-- Reading a name by text (`getattr`, `eval`, `__import__`, `globals`, `vars`) and a module used as a value are refused.
+- Reading a name by text (`getattr`, `eval`, `__import__`, `globals`, `vars`) and a module used as a value are refused (a name a function binds as its own, a parameter or an assignment target, is not the module).
 
 `check_source` is the checking logic: source text and a module's dotted name in, problems and the wrapped calls found
 out. The tests of the check feed it planted modules, one for each route the check closes; the last tests read the
@@ -148,14 +149,16 @@ WRAPPED = frozenset(
 # rest of its private names compute on the path's text only; each is listed here so that a test can show the two
 # lists cover everything `dir(Path)` and `dir(PurePath)` give on the running Python.
 PATH_PRIVATE_DISK = frozenset(
-    {"_delete", "_copy_from", "_copy_from_file", "_copy_from_symlink", "_scandir", "_from_dir_entry", "_info"}
-)
+    {"_delete", "_copy_from", "_copy_from_file", "_copy_from_symlink", "_scandir", "_from_dir_entry", "_info",
+     "_glob_selector", "_globber"}
+)  # fmt: skip
 PATH_PRIVATE_TEXT = frozenset(
     {"_cached_cparts", "_cparts", "_drv", "_filter_trailing_slash", "_flavour", "_format_parsed_parts",
      "_from_parsed_parts", "_from_parsed_string", "_from_parts", "_hash", "_load_parts", "_make_child",
      "_make_child_relpath", "_parse_args", "_parse_path", "_parse_pattern", "_parts", "_parts_normcase",
      "_parts_normcase_cached", "_pparts", "_raw_path", "_raw_paths", "_remove_leading_dot", "_remove_trailing_slash",
-     "_root", "_str", "_str_normcase", "_str_normcase_cached", "_tail", "_tail_cached", "_lines", "_accessor"}
+     "_root", "_str", "_str_normcase", "_str_normcase_cached", "_tail", "_tail_cached", "_lines", "_accessor", "_lines_cached", "_max_symlinks", "_pattern_str",
+     "_resolving", "_stack", "_unsupported_msg"}
 )  # fmt: skip
 
 # The API of a `typing.NamedTuple` (an allowed base): fine on any receiver; none is a name `Path` has.
@@ -392,17 +395,33 @@ def _is_static(function: ast.AST) -> bool:
     return False
 
 
+def _base_names(tree: ast.Module) -> set[str]:
+    """The names a module's classes use as bases: a plain name, or the root of a dotted one."""
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            for base in node.bases:
+                while isinstance(base, ast.Attribute):
+                    base = base.value
+                if isinstance(base, ast.Name):
+                    found.add(base.id)
+    return found
+
+
 def _judge_structure(tree: ast.Module, aliases: dict[str, str], problems: list[str]) -> None:
     """What `self`, `cls` and a base class name stand for cannot change in the module.
 
     `self` and `cls` mean a method's first parameter (not of a static method) and nothing else. A base class is judged
-    by its name, so no built-in name, no name an import bound and no class of the module may be bound a second time,
-    in any form. A class cannot be written inside a class. (Private `Path` methods are refused on every receiver by
+    by its name, so a name used as a base in the module (or the root of a dotted base), `object` and the built-in
+    exception names may not be bound a second time, in any form; any other name (`type`, `id`, `input`, a field, a
+    local) is free. A class of the module may not be bound twice. A class cannot be written inside a class. (Private `Path` methods are refused on every receiver by
     `BANNED_METHODS`, so what a class inherits or is handed does not matter to them.)
     """
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     local_classes = [node.name for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
-    protected = BUILTIN_NAMES | set(local_classes) | set(aliases)
+    base_exceptions = {"object"} | {n for n in BUILTIN_NAMES if isinstance(getattr(builtins, n, None), type) and issubclass(getattr(builtins, n), BaseException)}
+    protected = _base_names(tree) | base_exceptions
+    import_bindings: Counter = Counter()
     class_bindings: Counter = Counter()
     for node in ast.walk(tree):
         line = f"line {getattr(node, 'lineno', 0)}:"
@@ -420,14 +439,15 @@ def _judge_structure(tree: ast.Module, aliases: dict[str, str], problems: list[s
                 problems.append(f"{line} binds {name} other than as a parameter")
             if isinstance(node, ast.ClassDef):
                 class_bindings[name] += 1
-                if name in BUILTIN_NAMES or name in aliases:
-                    problems.append(f"{line} binds the class name {name}, which is a built-in or an imported name")
+                if name in protected and (name in base_exceptions or name in aliases):
+                    problems.append(f"{line} binds the class name {name}, which a base class is judged by")
             elif isinstance(node, ast.alias):
-                if name in BUILTIN_NAMES or name in local_classes:
-                    problems.append(f"{line} imports the name {name}, which is a built-in or a class of this module")
-            elif name in BUILTIN_NAMES or name in local_classes or (name in aliases and not isinstance(node, ast.FunctionDef)):
+                import_bindings[name] += 1
+                if name in protected and (name in base_exceptions or name in local_classes or import_bindings[name] > 1):
+                    problems.append(f"{line} imports the name {name}, which a base class is judged by")
+            elif name in protected:
                 if not (isinstance(node, ast.FunctionDef) and isinstance(parents.get(node), ast.ClassDef) and name not in local_classes):
-                    problems.append(f"{line} binds {name}, a built-in, imported or class name that a base class is judged by")
+                    problems.append(f"{line} binds {name}, a name that a base class is judged by")
         if isinstance(node, ast.arg) and node.arg in OWN_NAMES:
             owner = parents.get(parents.get(node))  # an `arg`'s parent is the `arguments`, whose parent is the function
             first = None
@@ -469,13 +489,47 @@ def _judge_bases(node: ast.ClassDef, aliases: dict[str, str], local_classes: set
             problems.append(f"{line} class {node.name} has the base {resolved}, which is not on the list of bases (ALLOWED_BASES)")
 
 
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+def _local_names(function: ast.AST, parents: dict) -> set[str]:
+    """The names a function binds as its own: its parameters and the plain assignment-like targets in its body.
+
+    A comprehension's variable is not counted (it does not leave the comprehension), nor a name declared `global` or
+    `nonlocal`; a walrus inside a comprehension is not counted either. A nested function's names are its own.
+    """
+    names: set[str] = {a.arg for a in ast.walk(function.args) if isinstance(a, ast.arg)}
+    declared: set[str] = set()
+    for node in ast.walk(function):
+        if isinstance(node, (ast.Global, ast.Nonlocal)):
+            declared.update(node.names)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            owner = parents.get(node)
+            while owner is not None and not isinstance(owner, (*SCOPES, *COMPREHENSIONS, ast.ClassDef)):
+                owner = parents.get(owner)
+            if owner is function:
+                names.add(node.id)
+    return names - declared
+
+
+def _is_local(node: ast.Name, parents: dict) -> bool:
+    """Is this name a local of a function around it, so that it is not the imported module of that name?"""
+    scope = parents.get(node)
+    while scope is not None:
+        if isinstance(scope, SCOPES) and node.id in _local_names(scope, parents):
+            return True
+        scope = parents.get(scope)
+    return False
+
+
 def _judge_name(node, aliases, parents, enclosing, found, problems, line) -> None:
     name = node.id
     parent = parents.get(node)
     onward = isinstance(parent, ast.Attribute) and parent.value is node
     if name in aliases:
         target = aliases[name]
-        if target in MODULES_AS_NAMES and not onward:
+        if target in MODULES_AS_NAMES and not onward and not _is_local(node, parents):
             problems.append(f"{line} uses the module {target} as a value; use only {name}.name")
         elif name.startswith("_") and target.startswith("treadle."):
             problems.append(f"{line} uses {name}, a private name of a Treadle module")
@@ -845,7 +899,6 @@ class TheRoutesAroundTheListsAreClosed(unittest.TestCase):
             "def f():\n    global Exception\n",
             "def f(*Exception):\n    pass\n",
             "lam = lambda Exception: Exception\n",
-            "def f(len):\n    return len\n",
         ):
             with self.subTest(source):
                 self.assertTrue(self.problems(source), source)
@@ -853,9 +906,9 @@ class TheRoutesAroundTheListsAreClosed(unittest.TestCase):
     def test_a_class_name_cannot_be_shadowed_by_a_parameter_or_a_second_binding(self):
         for source in (
             "from pathlib import Path\n\nclass A(Exception):\n    pass\n\ndef f(A, p):\n    class P(A):\n        pass\n",
-            "from pathlib import Path\n\nclass A(Exception):\n    pass\n\ndef f(p):\n    for A in [Path]:\n        pass\n",
+            "from pathlib import Path\n\nclass A(Exception):\n    pass\n\nclass B(A):\n    pass\n\ndef f(p):\n    for A in [Path]:\n        pass\n",
             "class A(Exception):\n    pass\n\nclass A(Exception):\n    pass\n",
-            "class A(Exception):\n    pass\n\nimport os as A\n",
+            "class A(Exception):\n    pass\n\nclass B(A):\n    pass\n\nimport os as A\n",
             "class A(Exception):\n    class B(Exception):\n        pass\n",
         ):
             with self.subTest(source):
@@ -863,9 +916,9 @@ class TheRoutesAroundTheListsAreClosed(unittest.TestCase):
 
     def test_an_imported_name_cannot_be_bound_again_in_any_form(self):
         for source in (
-            "from typing import NamedTuple\nfrom pathlib import Path\n\nNamedTuple = Path\n",
+            "from typing import NamedTuple\nfrom pathlib import Path\n\nclass R(NamedTuple):\n    a: int\n\nNamedTuple = Path\n",
             "from typing import NamedTuple\nfrom pathlib import Path\n\ndef f(NamedTuple):\n    class R(NamedTuple):\n        pass\n",
-            "import typing\nfrom pathlib import Path\n\ndef f():\n    for typing in [Path]:\n        pass\n",
+            "import typing\nfrom pathlib import Path\n\nclass R(typing.NamedTuple):\n    a: int\n\ndef f():\n    for typing in [Path]:\n        pass\n",
         ):
             with self.subTest(source):
                 self.assertTrue(self.problems(source), source)
@@ -875,6 +928,30 @@ class TheRoutesAroundTheListsAreClosed(unittest.TestCase):
                   "    def write(self, message):\n        return message\n\n"
                   "def f(path, state, items):\n    result = [x for x in items]\n    return path, state, result\n")
         self.assertEqual(self.problems(source), [])
+
+    def test_ordinary_code_that_reuses_a_built_in_or_imported_name_passes(self):
+        for source in (
+            "from dataclasses import dataclass\n\n@dataclass\nclass Step:\n    type: str\n    id: int\n    input: str\n    format: str\n",
+            "from typing import NamedTuple\n\nclass Step(NamedTuple):\n    type: str\n    id: int\n    input: str\n    format: str\n",
+            "def f(x):\n    input = x\n    return input\n",
+            "def f(format):\n    return format\n",
+            "def f(ids):\n    for id in ids:\n        pass\n    return [hash for hash in ids]\n",
+            "def f(step):\n    type = step['type']\n    max = 3\n    filter = [type]\n    return max, filter, (lambda id: id)\n",
+            "import json\n\ndef f(x):\n    json = x\n    return json\n",
+            "def format(x):\n    return x\n",
+        ):
+            with self.subTest(source):
+                self.assertEqual(self.problems(source), [])
+
+    def test_a_module_is_still_a_value_when_the_name_is_bound_only_in_a_comprehension_or_another_function(self):
+        for source in (
+            "import json\n\ndef f(x):\n    y = [json for json in x]\n    return json\n",
+            "import json\n\ndef f(x):\n    json = x\n\ndef g():\n    return json\n",
+            "import json\n\ndef f(x):\n    global json\n    json = x\n    return json\n",
+            "import json\n\ndef f(x):\n    return json\n",
+        ):
+            with self.subTest(source):
+                self.assertFailsWith(source, "uses the module json as a value")
 
     def test_the_namedtuple_api_is_free_on_any_receiver(self):
         source = ("import typing\n\nclass R(typing.NamedTuple):\n    a: int\n\n"
