@@ -129,11 +129,12 @@ class LocationFacts:
 
 
 def parents(path: str) -> list[str]:
-    """The folders above a normalised absolute path, nearest first: /a/b/c gives /a/b, /a, /."""
+    """The folders above a path, nearest first: /a/b/c gives /a/b, /a, /. A relative path stops at its first part."""
+    path = path.rstrip("/") or "/"
     result = []
-    while path not in ("", "/"):
-        path = path.rsplit("/", 1)[0]
-        result.append(path or "/")
+    while "/" in path and path != "/":
+        path = path.rsplit("/", 1)[0] or "/"
+        result.append(path)
     return result
 
 
@@ -143,6 +144,7 @@ def git_candidates(ledger_real: str, state_real: str) -> frozenset[str]:
 
 
 def _inside(path: str, folder: str) -> bool:
+    path, folder = path.rstrip("/") or "/", folder.rstrip("/") or "/"
     return path == folder or folder in parents(path)
 
 
@@ -452,10 +454,22 @@ def plan_outcome(pick: str, outcome: object, facts: PickFacts) -> tuple[Step, ..
     return _once(pick, OUTCOME_FILE, outcome, facts)
 
 
+def ruling_name(number: int) -> str:
+    return f"ruling-{number}.json"
+
+
+def check_write_open(is_open: bool) -> Refusal | None:
+    if not is_open:
+        return _refuse(WRITE, "write_over", "this write is over")
+    return None
+
+
 def plan_ruling(pick: str, ruling: object, facts: PickFacts) -> tuple[tuple[Step, ...], int] | Refusal:
     """The next ruling file and its number."""
+    if (refusal := _existing_pick(pick, facts)) is not None:
+        return refusal
     number = max(ruling_numbers(facts.entries), default=0) + 1
-    steps = _once(pick, f"ruling-{number}.json", ruling, facts)
+    steps = _once(pick, ruling_name(number), ruling, facts)
     if isinstance(steps, Refusal):
         return steps
     return steps, number

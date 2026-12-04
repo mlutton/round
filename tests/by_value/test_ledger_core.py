@@ -135,6 +135,29 @@ class LocationTests(unittest.TestCase):
         )
 
 
+class PathTests(unittest.TestCase):
+    def test_parents_ends_on_every_input(self):
+        self.assertEqual(core.parents("a/b"), ["a"])
+        self.assertEqual(core.parents("a"), [])
+        self.assertEqual(core.parents(""), [])
+        self.assertEqual(core.parents("/a/"), ["/"])
+        self.assertEqual(core.parents("/a/b/"), ["/a", "/"])
+
+    def test_inside_ignores_trailing_slashes_and_handles_the_root(self):
+        self.refused = lambda **o: refusal_of(core.check_locations(location(**o)), core.SETTINGS)
+        self.refused(forbidden=(("Treadle's checkout", "/data/"),))
+        self.refused(forbidden=(("Treadle's checkout", "/"),))
+        self.assertIsNone(core.check_locations(location(forbidden=(("x", "/dat"),))))
+
+    def test_a_write_that_is_over_is_refused(self):
+        self.assertIsNone(core.check_write_open(True))
+        refusal_of(core.check_write_open(False), core.WRITE, "write_over")
+        self.assertEqual(core.ruling_name(3), "ruling-3.json")
+
+    def test_a_ruling_on_a_missing_pick_is_refused_before_its_text_is_read(self):
+        refusal_of(core.plan_ruling("p", ["not", "an", "object"], NEW), core.WRITE, "no_such_pick")
+
+
 class OpenTests(unittest.TestCase):
     def test_a_new_empty_folder_is_made_into_a_ledger(self):
         self.assertEqual(core.plan_open("missing", [], False, "x"), core.OpenPlan(init=True, mark=True))

@@ -262,7 +262,7 @@ class Ledger:
     def rulings(self, pick: str) -> list[dict]:
         check_form("pick", pick)
         numbers = core.ruling_numbers(self._names(core.pick_path(pick)))
-        return [self._document(pick, f"ruling-{n}.json") for n in numbers]
+        return [self._document(pick, core.ruling_name(n)) for n in numbers]
 
     def lines(self, pick: str) -> list[dict]:
         check_form("pick", pick)
@@ -317,8 +317,7 @@ class Write:
         self._open = True
 
     def _facts(self, pick: str) -> core.PickFacts:
-        if not self._open:
-            raise WriteRefused("this write is over")
+        _ok(core.check_write_open(self._open))
         check_form("pick", pick)  # before the pick names a path
         folder = self._ledger.path / core.pick_path(pick)
         kind = _kind(folder)

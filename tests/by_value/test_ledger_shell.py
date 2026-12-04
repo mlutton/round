@@ -429,6 +429,26 @@ class FixRoundTests(Base):
         self.assertEqual((outside / "keep.txt").read_text(), "keep")
 
 
+class OverTests(Base):
+    def test_a_write_cannot_be_used_after_its_block(self):
+        self.start()
+        with self.ledger.write("x") as tx:
+            pass
+        with self.assertRaises(WriteRefused):
+            tx.append_state("pick-1", {"state": "x"})
+
+    def test_a_lines_file_swapped_for_a_folder_is_put_back_by_the_next_write(self):
+        self.start()
+        lines = self.ledger.path / "picks/pick-1/lines.jsonl"
+        lines.unlink()
+        lines.mkdir()
+        (lines / "x").write_text("x")
+        with self.ledger.write("x") as tx:
+            tx.append_state("pick-1", {"state": "x"})
+        self.assertEqual([l["seq"] for l in self.ledger.lines("pick-1")], [1, 2])
+        self.assertTrue(lines.is_file())
+
+
 class LookupTests(Base):
     def test_walk_back_from_a_commit_to_its_pick(self):
         self.start("pick-1")
