@@ -23,7 +23,12 @@ A core module may:
 - not use an attribute or name that starts with `_`, with these exceptions: a single underscore
   on `self` or `cls` (a class's own private state), a bare name with one leading underscore (a
   module's own private helper, which is its own binding), and the dunders in `DUNDER_EXCEPTIONS`;
-- not mention a name in `FORBIDDEN_NAMES` (called, assigned, passed or taken as a parameter).
+- use a built-in name only if it is in `BUILTINS_ALLOWED` (`type` with one argument only), whether
+  used, assigned or taken as a parameter;
+- import only at the top of the module, as plain statements (not in a function, a class, `if`,
+  `try` or `with`), and never with `as`;
+- import a name from a core module only if that module defines it: a name it imported itself is
+  refused, so import it from where it is defined.
 
 What the check does not claim. It judges what a core module imports and names, never what its code
 does with an object it is handed. A core function given a `Path` that calls `path.read_text()`, or
@@ -35,7 +40,8 @@ core values and plans, never an object that reaches the world. Also not claimed,
 reaches outside the process: text built from attributes by `str.format`, rebinding a forbidden name
 that is then never used, and changing an allowed module's own attributes (`json.loads = ...`). What
 is closed, and tested by planted sources: the reach through an allowed module, a core module's own
-imports, dunder and underscore attributes, frame and generator attributes, class-pattern keywords,
+imports (a name it imported itself cannot be imported from it, and no import is renamed or made below
+the top of a module), a built-in not on `BUILTINS_ALLOWED`, dunder and underscore attributes, frame and generator attributes, class-pattern keywords,
 and `treadle` chains that leave the core. Whether to close the first gap further is the owner's to
 rule, and until it is ruled it is a known gap.
 
@@ -45,6 +51,8 @@ core. These tests read source text; they make no folder and start no process.
 """
 
 import ast
+import builtins
+import functools
 import sys
 import unittest
 from pathlib import Path
@@ -73,7 +81,11 @@ ALLOWED_NAMES = {
 CORE_PACKAGE = "treadle.core"
 ROOT_PACKAGE = "treadle"
 
-# Module names that may not be read off a core module: whatever that module imported is its own.
+# Module names that may not be read off a core module, or imported as a name from one (the table of
+# what each core module imported is the exact rule; this is the backstop for a module not in the
+# table). It holds every standard library module name, so an ordinary name that shares one (`copy`,
+# `types`) is refused by it: the refusal says what to do, and to allow such a name, rename it, or
+# remove it from this set with a comment saying why it is no door to a module.
 WORLD_MODULES = frozenset(sys.stdlib_module_names) | {ROOT_PACKAGE}
 
 # Attributes that reach a frame, and through it every local and global of the call stack.
@@ -103,13 +115,20 @@ PRIVATE_EXCEPTIONS = {
     "_name (one underscore, a bare name)": "a module's own helper, defined in the module; importing one from another module is refused",
 }
 
-# Built-ins that reach the world, or reach it by name. A core module may not mention them at all.
-FORBIDDEN_NAMES = frozenset(
+# The built-ins a core module may use: the ones it uses today. A bare name that is a built-in and
+# is not here is refused, wherever it appears (used, assigned, or taken as a parameter), so `open`,
+# `print`, `input`, `exec`, `eval`, `compile`, `getattr`, `globals`, `license`, `credits`, `help` and
+# the rest fail closed. A name is added when the code needs it, after asking: does it read the disk,
+# a name or an attribute by text, a frame, or evaluate text?
+BUILTINS_ALLOWED = frozenset(
     {
-        "open", "print", "input", "exec", "eval", "compile", "__import__", "breakpoint", "builtins", "__builtins__",
-        "getattr", "setattr", "delattr", "globals", "locals", "vars", "exit", "quit", "help",
+        "Exception", "RecursionError", "TypeError", "ValueError",
+        "all", "any", "bool", "bytes", "dict", "enumerate", "float", "frozenset", "int", "isinstance",
+        "len", "list", "max", "object", "ord", "property", "round", "set", "sorted", "str", "super",
+        "tuple", "type",
     }
-)
+)  # fmt: skip
+BUILTIN_NAMES = frozenset(dir(builtins))
 
 
 def dotted_of(path: Path) -> tuple[str, bool]:
@@ -138,49 +157,78 @@ def _in_core(name: str) -> bool:
     return name == CORE_PACKAGE or name.startswith(CORE_PACKAGE + ".")
 
 
+def imported_names(source: str) -> set[str]:
+    """Every name a module binds by an import, at any depth."""
+    return {
+        (alias.asname or alias.name).split(".")[0]
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for alias in node.names
+    }
+
+
+@functools.cache
+def _real_table() -> tuple:
+    return tuple((k, frozenset(v)) for k, v in _build_table().items())
+
+
+def _build_table() -> dict[str, set[str]]:
+    return {dotted_of(path)[0]: imported_names(path.read_text(encoding="utf-8")) for path in core_modules()}
+
+
+def core_import_table() -> dict[str, set[str]]:
+    """For each real core module (dotted name), the names it binds by an import."""
+    return {k: set(v) for k, v in _real_table()}
+
+
 def _judge_imports(
-    tree: ast.AST, module: str, is_package: bool, problems: list[str]
-) -> tuple[dict[str, str], set[str]]:
-    """Judge each import; return the names it binds to a standard library module (name -> module),
-    and the names it binds to core modules."""
+    tree: ast.Module, module: str, is_package: bool, table: dict[str, set[str]], problems: list[str]
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Judge each import; return the names bound to a standard library module (name -> module) and
+    the names bound to a core module (name -> its dotted name)."""
     bound: dict[str, str] = {}
-    from_core: set[str] = set()
+    from_core: dict[str, str] = {}
+    top = {id(node) for node in tree.body}
     for node in ast.walk(tree):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        if id(node) not in top:
+            problems.append(f"line {node.lineno}: imports below the top of the module; import at the top, as a plain statement")
+        for alias in node.names:
+            if alias.asname:
+                problems.append(f"line {node.lineno}: imports {alias.name} as {alias.asname}; an import keeps its own name")
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if _in_core(alias.name):
-                    if alias.asname:
-                        from_core.add(alias.asname)
                     continue
-                if alias.name in ALLOWED_NAMES and alias.asname:
-                    problems.append(f"line {node.lineno}: imports {alias.name} as {alias.asname}; a module keeps its own name")
-                elif alias.name in ALLOWED_NAMES and "." not in alias.name:
+                if alias.name in ALLOWED_NAMES and "." not in alias.name:
                     bound[alias.name] = alias.name
                 elif alias.name == ROOT_PACKAGE or alias.name.startswith(ROOT_PACKAGE + "."):
                     problems.append(f"line {node.lineno}: imports {alias.name}, which is outside {CORE_PACKAGE}")
                 else:
                     problems.append(f"line {node.lineno}: imports {alias.name}, which is not on the allow-list")
-        elif isinstance(node, ast.ImportFrom):
-            base = _from_base(node, module, is_package)
-            for alias in node.names:
-                full = f"{base}.{alias.name}"
-                if alias.name in WORLD_MODULES and _in_core(base) and base != CORE_PACKAGE:
-                    problems.append(f"line {node.lineno}: imports the module {full} as a name; import the module itself")
-                elif alias.name.startswith("_"):
-                    problems.append(f"line {node.lineno}: imports {full}; a name that starts with _ is private to its module")
-                elif alias.name == "*":
-                    problems.append(f"line {node.lineno}: imports * from {base}; name what is used")
-                elif base in ALLOWED_NAMES:
-                    if alias.name not in ALLOWED_NAMES[base]:
-                        problems.append(f"line {node.lineno}: imports {full}, which is not on the allow-list")
-                elif base == CORE_PACKAGE:
-                    from_core.add(alias.asname or alias.name)  # a core module
-                elif _in_core(base) or full == CORE_PACKAGE:
-                    continue
-                elif base == ROOT_PACKAGE or base.startswith(ROOT_PACKAGE + "."):
-                    problems.append(f"line {node.lineno}: imports {full}, which is outside {CORE_PACKAGE}")
-                else:
+            continue
+        base = _from_base(node, module, is_package)
+        for alias in node.names:
+            full = f"{base}.{alias.name}"
+            if alias.name in WORLD_MODULES and _in_core(base) and base != CORE_PACKAGE:
+                problems.append(f"line {node.lineno}: imports the module {full} as a name; import the module itself")
+            elif alias.name.startswith("_"):
+                problems.append(f"line {node.lineno}: imports {full}; a name that starts with _ is private to its module")
+            elif alias.name == "*":
+                problems.append(f"line {node.lineno}: imports * from {base}; name what is used")
+            elif base in ALLOWED_NAMES:
+                if alias.name not in ALLOWED_NAMES[base]:
                     problems.append(f"line {node.lineno}: imports {full}, which is not on the allow-list")
+            elif base == CORE_PACKAGE:
+                from_core[alias.name] = full  # a core module
+            elif _in_core(base):
+                if alias.name in table.get(base, set()):
+                    problems.append(f"line {node.lineno}: imports {full}, which {base} imported itself; import it from where it is defined")
+            elif base == ROOT_PACKAGE or base.startswith(ROOT_PACKAGE + "."):
+                problems.append(f"line {node.lineno}: imports {full}, which is outside {CORE_PACKAGE}")
+            else:
+                problems.append(f"line {node.lineno}: imports {full}, which is not on the allow-list")
     return bound, from_core
 
 
@@ -203,25 +251,30 @@ def _judge_attribute(attr: str, own: bool, line: str, problems: list[str]) -> No
         problems.append(f"{line} uses .{attr}; a private attribute is read only on self or cls")
 
 
-def _judge_uses(tree: ast.AST, bound: dict[str, str], from_core: set[str], problems: list[str]) -> None:
+def _judge_uses(
+    tree: ast.AST, bound: dict[str, str], from_core: dict[str, str], table: dict[str, set[str]], problems: list[str]
+) -> None:
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     for node in ast.walk(tree):
         line = f"line {getattr(node, 'lineno', 0)}:"
         if isinstance(node, ast.Name):
-            if node.id in FORBIDDEN_NAMES:
-                problems.append(f"{line} mentions {node.id}")
+            if node.id in BUILTIN_NAMES and node.id not in BUILTINS_ALLOWED:
+                problems.append(f"{line} mentions {node.id}, a built-in that is not on the allow-list")
             elif node.id.startswith("__") and node.id not in DUNDER_EXCEPTIONS:
                 problems.append(f"{line} mentions {node.id}; a name that starts with __ is refused")
             elif node.id in bound or node.id == ROOT_PACKAGE:
-                _judge_chain(node, parents, bound.get(node.id), problems, line)
+                _judge_chain(node, parents, bound.get(node.id), table, problems, line)
             elif node.id in from_core:
                 parent = parents.get(node)
                 if not (isinstance(parent, ast.Attribute) and parent.value is node):
                     problems.append(f"{line} uses the core module {node.id} as a value; use only {node.id}.name")
-                elif parent.attr in WORLD_MODULES:
-                    problems.append(f"{line} reads the module {parent.attr} off the core module {node.id}")
-        elif isinstance(node, ast.arg) and node.arg in FORBIDDEN_NAMES:
-            problems.append(f"{line} mentions {node.arg}")
+                elif parent.attr in WORLD_MODULES or parent.attr in table.get(from_core[node.id], set()):
+                    problems.append(f"{line} reads {parent.attr}, which the core module {node.id} imported itself")
+        elif isinstance(node, ast.arg) and node.arg in BUILTIN_NAMES and node.arg not in BUILTINS_ALLOWED:
+            problems.append(f"{line} mentions {node.arg}, a built-in that is not on the allow-list")
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "type":
+            if len(node.args) != 1 or node.keywords:
+                problems.append(f"{line} calls type with other than one argument")
         elif isinstance(node, ast.Attribute):
             own = isinstance(node.value, ast.Name) and node.value.id in ("self", "cls")
             _judge_attribute(node.attr, own, line, problems)
@@ -230,7 +283,9 @@ def _judge_uses(tree: ast.AST, bound: dict[str, str], from_core: set[str], probl
                 _judge_attribute(attr, False, line, problems)
 
 
-def _judge_chain(name: ast.Name, parents: dict, module: str | None, problems: list[str], line: str) -> None:
+def _judge_chain(
+    name: ast.Name, parents: dict, module: str | None, table: dict[str, set[str]], problems: list[str], line: str
+) -> None:
     """A use of a name bound to a standard library module, or of `treadle`: judge the chain after it."""
     parent = parents.get(name)
     onward = isinstance(parent, ast.Attribute) and parent.value is name
@@ -244,8 +299,8 @@ def _judge_chain(name: ast.Name, parents: dict, module: str | None, problems: li
                 chain.append(node.attr)
             if len(chain) < 2:
                 problems.append(f"{line} uses a core module as a value; use only module.name")
-            elif chain[1] in WORLD_MODULES:
-                problems.append(f"{line} reads the module {chain[1]} off the core module {chain[0]}")
+            elif chain[1] in WORLD_MODULES or chain[1] in table.get(f"{CORE_PACKAGE}.{chain[0]}", set()):
+                problems.append(f"{line} reads {chain[1]}, which the core module {chain[0]} imported itself")
         return
     if not onward:
         problems.append(f"{line} uses the module {module} itself; use only its listed names")
@@ -255,12 +310,19 @@ def _judge_chain(name: ast.Name, parents: dict, module: str | None, problems: li
         problems.append(f"{line} goes on past {module}.{parent.attr}; use only the listed name")
 
 
-def check_source(source: str, module: str, is_package: bool = False) -> list[str]:
-    """Every way `source`, the module named `module`, is not free of effects; empty when it is."""
+def check_source(
+    source: str, module: str, is_package: bool = False, table: dict[str, set[str]] | None = None
+) -> list[str]:
+    """Every way `source`, the module named `module`, is not free of effects; empty when it is.
+
+    `table` says, for each core module, the names it binds by an import; by default it is read from
+    the real core, and a test of the check passes its own.
+    """
     tree = ast.parse(source)
     problems: list[str] = []
-    bound, from_core = _judge_imports(tree, module, is_package, problems)
-    _judge_uses(tree, bound, from_core, problems)
+    table = core_import_table() if table is None else table
+    bound, from_core = _judge_imports(tree, module, is_package, table, problems)
+    _judge_uses(tree, bound, from_core, table, problems)
     return problems
 
 
@@ -447,13 +509,59 @@ class TheCheckFails(unittest.TestCase):
         ):
             with self.subTest(source=source):
                 self.fails(source)
+
+    def test_a_module_imported_in_one_core_module_is_no_door_from_another(self):
+        # Two modules: `a` imports (here, under names the check refuses to alias) what `b` then reaches.
+        a = "import json\nfrom treadle.core import ledger\nx = ledger.check_form\n"
+        table = {"treadle.core.a": imported_names(a)}
+        self.assertEqual(table["treadle.core.a"], {"json", "ledger"})
         for source in (
-            "from treadle.core.a import j\ndef f(p): return j.codecs.open(p)",
-            "from treadle.core import a\ndef f(p): return a.j.codecs.open(p)",
+            "from treadle.core.a import json\n",
+            "from treadle.core.a import ledger\ndef f(): return ledger.json\n",
+            "from treadle.core import a\ndef f(p): return a.json.codecs.open(p)\n",
+            "from treadle.core import a\ndef f(): return a.ledger.json\n",
+            "import treadle.core.a\ndef f(): return treadle.core.a.ledger.json.codecs\n",
         ):
             with self.subTest(source=source):
-                # `j` is a module alias in another core module; the alias itself is refused where it is made
-                self.assertEqual(check_source("import json as j\n", "treadle.core.a")[0][:7], "line 1:")
+                self.assertTrue(check_source(source, "treadle.core.b", table=table), source)
+        self.assertEqual(check_source("from treadle.core.a import x\n", "treadle.core.b", table=table), [])
+
+    def test_an_import_in_a_class_or_any_scope_fails(self):
+        for source in (
+            "class A:\n    import json\ndef f(p): return A.json.codecs.open(p)",
+            "class A:\n    from treadle.core import ledger\ndef f(p): return A.ledger.json.codecs.open(p)",
+            "class A:\n    import json\n    def f(self, p): return self.json.codecs.open(p)",
+            "def f():\n    import json",
+            "if True:\n    import json",
+            "try:\n    import json\nexcept ImportError:\n    pass",
+            "with x:\n    import json",
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import json",
+        ):
+            with self.subTest(source=source):
+                self.fails(source, "below the top")
+
+    def test_no_import_is_renamed(self):
+        for source in (
+            "import json as j",
+            "from json import loads as l",
+            "from treadle.core import ledger as L",
+            "import treadle.core.ledger as c",
+            "from treadle.core.ledger import check_form as cf",
+        ):
+            with self.subTest(source=source):
+                self.fails(source, "keeps its own name")
+
+    def test_a_built_in_not_on_the_list_fails(self):
+        for name in ("license", "credits", "copyright", "help", "open", "print", "input", "getattr", "hasattr", "dir",
+                     "memoryview", "iter", "next", "repr", "zip", "range", "min", "sum", "map", "filter", "id"):
+            with self.subTest(name=name):
+                self.fails(f"def f(): return {name}", "built-in")
+        self.fails("def f(license): pass", "built-in")
+        self.fails("X = type('X', (), {})", "type with other than one argument")
+        self.assertEqual(self.problems("def f(x): return type(x).__name__, len(x), isinstance(x, str)\n"), [])
+
+    def test_the_allowed_built_ins_are_built_ins(self):
+        self.assertLessEqual(BUILTINS_ALLOWED, BUILTIN_NAMES)
 
     def test_a_class_pattern_keyword_is_an_attribute_read(self):
         for source in (
@@ -486,7 +594,7 @@ class TheCheckFails(unittest.TestCase):
                 self.fails(source)
 
     def test_a_private_attribute_of_self_or_cls_passes(self):
-        self.assertEqual(self.problems("class A:\n    def f(self): return self._x\n    @classmethod\n    def g(cls): return cls._y\n"), [])
+        self.assertEqual(self.problems("class A:\n    def f(self): return self._x\n    def g(cls): return cls._y\n"), [])
 
     def test_an_exception_dunder_passes_and_is_explained(self):
         self.assertEqual(self.problems("def f(e): return type(e).__name__\n"), [])
@@ -537,7 +645,6 @@ class TheCheckFails(unittest.TestCase):
             "__import__('os')",
             "compile('1', 'x', 'eval')",
             "breakpoint()",
-            "builtins",
             "__builtins__",
             "getattr(json, 'x')",
             "setattr(a, 'b', 1)",
