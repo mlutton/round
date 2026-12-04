@@ -422,6 +422,43 @@ class LockTests(Base):
         self.assertEqual(git(self.ledger.path, "status", "--porcelain"), "")
 
 
+class DamageTests(Base):
+    def test_a_git_failure_is_not_read_as_absence(self):
+        self.start()
+        (self.ledger.path / ".git" / "HEAD").write_text("garbage\n")
+        for read in (self.ledger.picks, lambda: self.ledger.lines("pick-1"), lambda: self.ledger.item("pick-1")):
+            with self.assertRaises(WriteFailed):
+                read()
+
+    def test_a_non_object_line_is_damage(self):
+        self.start()
+        with open(self.ledger.path / "picks/pick-1/lines.jsonl", "a") as handle:
+            handle.write("1\n")
+        git(self.ledger.path, "add", "-A")
+        git(self.ledger.path, "-c", "user.name=x", "-c", "user.email=x@invalid", "commit", "-q", "-m", "d")
+        with self.assertRaises(LedgerDamaged):
+            self.ledger.state("pick-1")
+
+    def test_open_repairs_a_first_open_that_died_before_its_commit(self):
+        other = Settings(self.root / "l2", self.state)
+        path = self.root / "l2"
+        path.mkdir()
+        git(path, "init", "-q")
+        again = Ledger.open(other, checkout=self.checkout)
+        self.assertEqual(again.picks(), [])
+
+    def test_a_write_cannot_be_used_after_its_block(self):
+        with self.ledger.write("x") as tx:
+            pass
+        with self.assertRaises(WriteRefused):
+            tx.write_outcome("pick-1", {})
+
+    def test_state_folder_that_is_a_git_working_folder_is_refused(self):
+        (self.state / ".git").mkdir()
+        with self.assertRaises(SettingsRefused):
+            Ledger.open(Settings(self.root / "l3", self.state), checkout=self.checkout)
+
+
 class LookupTests(Base):
     def test_walk_back_from_a_commit_to_its_pick(self):
         self.start("pick-1")

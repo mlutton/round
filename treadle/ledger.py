@@ -164,8 +164,10 @@ def check_locations(
     for what, path in real.items():
         for owner, folder in forbidden:
             if _inside(path, folder):
-                raise SettingsRefused(f"the {what} is inside {owner}: {settings.ledger if what == 'ledger' else settings.state}")
+                raise SettingsRefused(f"the {what} is inside {owner}: {named[what]}")
         holder = _under_a_repository(path)
+        if what == "state folder" and os.path.lexists(path / ".git"):
+            holder = path
         if holder is not None:
             raise SettingsRefused(f"the {what} is inside a git working folder: {named[what]}")
     ledger, state = real["ledger"], real["state folder"]
@@ -253,19 +255,21 @@ class Ledger:
         """Check the settings and open the ledger, making it if its folder is new or empty."""
         path, _state = check_locations(settings, worked_on, checkout)
         ledger = cls(path)
-        if not path.exists():
-            path.mkdir()
+        path.mkdir(exist_ok=True)
         if not (path / ".git").exists():
             if any(path.iterdir()):
                 raise SettingsRefused(f"the ledger folder is not empty and is not a ledger: {settings.ledger}")
             ledger._git("init", "--quiet", "--template=", "--object-format=sha1", "--initial-branch=main")
-            ledger._git("-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "ledger")
-        ledger._git("rev-parse", "--verify", "--quiet", "HEAD")
+        with ledger._locked():
+            try:
+                ledger._git("rev-parse", "--verify", "--quiet", "HEAD")
+            except WriteFailed:  # a first open that died before its first commit
+                ledger._git("commit", "--quiet", "--allow-empty", "-m", "ledger")
         return ledger
 
     # Git. The only place this module, and so Treadle, runs git on the ledger.
 
-    def _git(self, *args: str, text: bool = True) -> str:
+    def _git(self, *args: str) -> str:
         completed = subprocess.run(
             ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", *args],
             cwd=self.path,
@@ -273,11 +277,10 @@ class Ledger:
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=text,
+            text=True,
         )
         if completed.returncode != 0:
-            detail = completed.stderr if text else completed.stderr.decode(errors="replace")
-            raise WriteFailed(f"git {args[0]} failed: {detail.strip()}")
+            raise WriteFailed(f"git {args[0]} failed: {completed.stderr.strip()}")
         return completed.stdout
 
     def _commit(self, message: str) -> None:
@@ -309,21 +312,14 @@ class Ledger:
     # Reads: always from the last commit.
 
     def _show(self, relative: str) -> str | None:
-        try:
-            return self._git("show", f"HEAD:{relative}")
-        except WriteFailed:
+        """The text of a file at the last commit; None only if the commit has no such file."""
+        if not self._git("ls-tree", "--name-only", "-z", "HEAD", "--", relative):
             return None
+        return self._git("show", f"HEAD:{relative}")
 
     def _names(self, prefix: str) -> list[str]:
-        out = self._git("ls-tree", "--name-only", "-z", f"HEAD:{prefix}") if self._tree_exists(prefix) else ""
-        return [name for name in out.split("\0") if name]
-
-    def _tree_exists(self, prefix: str) -> bool:
-        try:
-            self._git("rev-parse", "--verify", "--quiet", f"HEAD:{prefix}")
-        except WriteFailed:
-            return False
-        return True
+        out = self._git("ls-tree", "--name-only", "-z", "HEAD", "--", f"{prefix}/")
+        return [name.rsplit("/", 1)[-1] for name in out.split("\0") if name]
 
     def picks(self) -> list[str]:
         return sorted(self._names("picks"))
@@ -334,9 +330,12 @@ class Ledger:
         if text is None:
             return None
         try:
-            return json.loads(text)
+            document = json.loads(text)
         except json.JSONDecodeError as error:
             raise LedgerDamaged(f"picks/{pick}/{name} is not JSON") from error
+        if not isinstance(document, dict):
+            raise LedgerDamaged(f"picks/{pick}/{name} is not a JSON object")
+        return document
 
     def item(self, pick: str) -> dict | None:
         return self._document(pick, "item.json")
@@ -355,9 +354,12 @@ class Ledger:
         check_form("pick", pick)
         text = self._show(f"picks/{pick}/lines.jsonl") or ""
         try:
-            return [json.loads(line) for line in text.splitlines()]
+            lines = [json.loads(line) for line in text.splitlines()]
         except json.JSONDecodeError as error:
             raise LedgerDamaged(f"picks/{pick}/lines.jsonl holds a line that is not JSON") from error
+        if not all(isinstance(line, dict) for line in lines):
+            raise LedgerDamaged(f"picks/{pick}/lines.jsonl holds a line that is not an object")
+        return lines
 
     def state(self, pick: str) -> dict | None:
         """The pick's current state: its last line, or None if it has none."""
@@ -394,7 +396,10 @@ class Ledger:
             self._restore()  # leftovers of a process that died mid-write
             try:
                 tx = Write(self)
-                yield tx
+                try:
+                    yield tx
+                finally:
+                    tx._open = False
                 self._commit(message)
             except BaseException as error:
                 try:
@@ -415,8 +420,11 @@ class Write:
 
     def __init__(self, ledger: Ledger):
         self._ledger = ledger
+        self._open = True
 
     def _folder(self, pick: str, *, make: bool) -> Path:
+        if not self._open:
+            raise WriteRefused("this write is over")
         check_form("pick", pick)
         folder = self._ledger.path / "picks" / pick
         if os.path.lexists(folder) and (folder.is_symlink() or not folder.is_dir()):
