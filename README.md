@@ -13,7 +13,8 @@ version 0 and will change.
 
 ## What is here
 
-- `treadle/data/item.json` and `treadle/data/outcome.json`: the two shapes, held as data.
+- `treadle/data/item-1.json` and `treadle/data/outcome-1.json`: the two shapes at version 1, held as data. A step is a command or a role's work; a place is exactly one of a fixture, a repository with a starting commit, or an earlier outcome. `item.json` and `outcome.json` are version 0, kept for the code that still reads them.
+- `treadle/core/shapes.py`: which version judges a document (by its `schema` field; the latest when it says nothing known).
 - `treadle/schema.py`: the one parser that reads those files and judges a document against one.
 - A command that says whether a file has the shape:
 

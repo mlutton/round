@@ -1,0 +1,20 @@
+{
+  "schema": "outcome/1",
+  "item_id": "minimal",
+  "item_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "ending": "facts_not_met",
+  "ejected_because": null,
+  "stopped_at": "req-1",
+  "attempt": {
+    "started": "2026-12-03T10:00:00Z",
+    "ended": "2026-12-03T10:00:05Z",
+    "treadle_commit": "1111111111111111111111111111111111111111",
+    "shuttle_commit": "2222222222222222222222222222222222222222",
+    "record_version_accepted": 12,
+    "routing_sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+  },
+  "runs": [],
+  "checks": [],
+  "judge": null,
+  "linked_item": null
+}

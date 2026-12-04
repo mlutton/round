@@ -42,9 +42,21 @@ NAMES = ("item", "outcome")
 DATA = Path(__file__).parent / "data"
 
 
+SHAPE_FILES = {
+    "item": "item.json",
+    "outcome": "outcome.json",
+    "item/0": "item.json",
+    "outcome/0": "outcome.json",
+    "item/1": "item-1.json",
+    "outcome/1": "outcome-1.json",
+}
+
+
 def load_schema(name: str) -> dict[str, Any]:
-    """The shape named `item` or `outcome`, read from its data file."""
-    return json.loads((DATA / f"{name}.json").read_text(encoding="utf-8"))
+    """The shape named `item`, `outcome` (both version 0) or `item/1`, `outcome/1`, from its data file."""
+    if name not in SHAPE_FILES:
+        raise ValueError(f"unknown shape {name!r}; the shapes are {sorted(SHAPE_FILES)}")
+    return json.loads((DATA / SHAPE_FILES[name]).read_text(encoding="utf-8"))
 
 
 def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

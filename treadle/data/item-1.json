@@ -1,0 +1,438 @@
+{
+  "schema_version": 1,
+  "about": "An item, version 1: one piece of work for one run, never changed once written. One JSON object. Every field is required and no other field is allowed. A list may be empty unless it says it may not. A text is not blank unless it says it may be. The item names no vendor, no model and no field of Shuttle's: which model does a role's work is the routing file's business, and how Treadle asks Shuttle is Treadle's. `request` is the line of work: a fix chain shares it. Treadle sends `request` and `sequence` to Shuttle as its thread and round.",
+  "defs": {
+    "id": {
+      "kind": "pattern",
+      "pattern": "[a-z0-9-]{1,40}",
+      "expects": "1 to 40 characters of a-z, 0-9 and -",
+      "about": "An item id, or a role's name."
+    },
+    "hex40": {
+      "kind": "pattern",
+      "pattern": "[0-9a-f]{40}",
+      "expects": "40 lower-case hex characters",
+      "about": "A commit id."
+    },
+    "hex64": {
+      "kind": "pattern",
+      "pattern": "[0-9a-f]{64}",
+      "expects": "64 lower-case hex characters",
+      "about": "A sha256."
+    },
+    "relative_path": {
+      "kind": "pattern",
+      "pattern": "[^/\\n][^\\n]*",
+      "expects": "a relative path (text that does not start with a slash)",
+      "about": "A path resolved against the folder that holds the item file."
+    },
+    "ticket": {
+      "kind": "pattern",
+      "pattern": "repo:[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}#[1-9][0-9]{0,9}",
+      "expects": "a ticket in its fixed form: repo:<owner>/<name>#<number>",
+      "about": "A ticket. It is also the item's line of work."
+    },
+    "repository": {
+      "kind": "pattern",
+      "pattern": "repo:[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}",
+      "expects": "a repository in its fixed form: repo:<owner>/<name>",
+      "about": "A repository worked on."
+    },
+    "any_repository": {
+      "kind": "pattern",
+      "pattern": "repo:[A-Za-z0-9][A-Za-z0-9._-]{0,99}/[A-Za-z0-9][A-Za-z0-9._-]{0,99}|fixture:(?!\\.\\.?(?:/|$))[A-Za-z0-9._-]{1,100}(?:/(?!\\.\\.?(?:/|$))[A-Za-z0-9._-]{1,100}){0,9}",
+      "expects": "repo:<owner>/<name>, or fixture:<path relative to the items>",
+      "about": "A repository, or a fixture's own repository name."
+    },
+    "command": {
+      "kind": "list",
+      "items": {
+        "kind": "text"
+      },
+      "non_empty": true,
+      "first_absolute": true,
+      "about": "A command: a non-empty list of text whose first item is an absolute path. In any command list, the exact text {support} inside an item after the first stands for the absolute path of the support folder (place.support); nothing else is substituted."
+    },
+    "limit": {
+      "kind": "number",
+      "above": 0,
+      "about": "The most time, in seconds, the run may take."
+    },
+    "phase_word": {
+      "kind": "word",
+      "words": [
+        "fact",
+        "step",
+        "check"
+      ],
+      "about": "Which part of the pick."
+    }
+  },
+  "fields": [
+    {
+      "name": "schema",
+      "kind": "const",
+      "value": "item/1",
+      "about": "The shape and its version."
+    },
+    {
+      "name": "id",
+      "kind": "ref",
+      "ref": "id",
+      "about": "This item's id."
+    },
+    {
+      "name": "request",
+      "kind": "ref",
+      "ref": "ticket",
+      "about": "The ticket the item is for, in its fixed form. It is the item's line of work."
+    },
+    {
+      "name": "sequence",
+      "kind": "integer",
+      "at_least": 1,
+      "about": "The item's place in its chain, from 1."
+    },
+    {
+      "name": "parent",
+      "kind": "object",
+      "nullable": true,
+      "fields": [
+        {
+          "name": "item",
+          "kind": "ref",
+          "ref": "id",
+          "about": "The parent item's id."
+        },
+        {
+          "name": "link",
+          "kind": "word",
+          "words": [
+            "fix",
+            "re-run",
+            "reshape"
+          ],
+          "about": "How this item follows its parent."
+        },
+        {
+          "name": "reason",
+          "kind": "text",
+          "about": "Why."
+        }
+      ],
+      "about": "null for a first item; otherwise the item this one follows and why. The reason is the judge's or a person's claim; what the earlier attempt observed is in earlier_observed."
+    },
+    {
+      "name": "ask",
+      "kind": "text",
+      "about": "What is asked."
+    },
+    {
+      "name": "place",
+      "kind": "object",
+      "fields": [
+        {
+          "name": "fixture",
+          "kind": "ref",
+          "ref": "relative_path",
+          "nullable": true,
+          "about": "The folder the first place is made from, or null."
+        },
+        {
+          "name": "repository",
+          "kind": "object",
+          "nullable": true,
+          "fields": [
+            {
+              "name": "name",
+              "kind": "ref",
+              "ref": "repository",
+              "about": "The repository, in its fixed form."
+            },
+            {
+              "name": "commit",
+              "kind": "ref",
+              "ref": "hex40",
+              "about": "The commit the work starts from."
+            }
+          ],
+          "about": "A repository and the commit the work starts from, or null."
+        },
+        {
+          "name": "outcome",
+          "kind": "object",
+          "nullable": true,
+          "fields": [
+            {
+              "name": "path",
+              "kind": "ref",
+              "ref": "relative_path",
+              "about": "The earlier outcome file, from the folder that holds this item."
+            },
+            {
+              "name": "sha256",
+              "kind": "ref",
+              "ref": "hex64",
+              "about": "The sha256 of that file's bytes."
+            },
+            {
+              "name": "closing_commit",
+              "kind": "ref",
+              "ref": "hex40",
+              "about": "The closing commit of the earlier attempt's last run."
+            }
+          ],
+          "about": "An earlier outcome, named by path and sha256, and the closing commit the work starts from, or null."
+        },
+        {
+          "name": "support",
+          "kind": "ref",
+          "ref": "relative_path",
+          "nullable": true,
+          "about": "A folder the box may read, or null."
+        }
+      ],
+      "rules": [
+        {
+          "exactly_one_of": [
+            "fixture",
+            "repository",
+            "outcome"
+          ]
+        }
+      ],
+      "about": "Where the work starts: exactly one of a fixture, a repository with a starting commit, or an earlier outcome (a fix item). A fixture's repository name is fixture:<its path>."
+    },
+    {
+      "name": "may_see",
+      "kind": "list",
+      "items": {
+        "kind": "ref",
+        "ref": "relative_path"
+      },
+      "about": "Folders outside the place that a run may read, such as one that holds a program a command runs. Nothing outside the place and this list is meant to be visible to a run."
+    },
+    {
+      "name": "starting_facts",
+      "kind": "list",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {
+            "name": "name",
+            "kind": "text",
+            "about": "What the fact is."
+          },
+          {
+            "name": "command",
+            "kind": "ref",
+            "ref": "command",
+            "about": "The command that shows it."
+          },
+          {
+            "name": "expect",
+            "kind": "object",
+            "fields": [
+              {
+                "name": "exit_code",
+                "kind": "integer",
+                "about": "The exit code."
+              },
+              {
+                "name": "stdout",
+                "kind": "text",
+                "blank_ok": true,
+                "nullable": true,
+                "about": "The standard output; null means it is not compared."
+              }
+            ],
+            "about": "What the command should give."
+          },
+          {
+            "name": "time_limit_seconds",
+            "kind": "ref",
+            "ref": "limit",
+            "about": "The most time the fact's command may take."
+          }
+        ]
+      },
+      "about": "Facts a command can rerun, checked before any step."
+    },
+    {
+      "name": "steps",
+      "kind": "list",
+      "non_empty": true,
+      "items": {
+        "kind": "object",
+        "fields": [
+          {
+            "name": "name",
+            "kind": "text",
+            "about": "The step's name."
+          },
+          {
+            "name": "command",
+            "kind": "ref",
+            "ref": "command",
+            "nullable": true,
+            "about": "The command when the step is a command; null when it is a role's work."
+          },
+          {
+            "name": "role",
+            "kind": "ref",
+            "ref": "id",
+            "nullable": true,
+            "about": "The role's name when the step is a role's work; null when it is a command."
+          },
+          {
+            "name": "time_limit_seconds",
+            "kind": "ref",
+            "ref": "limit",
+            "about": "The most time the step may take."
+          }
+        ],
+        "rules": [
+          {
+            "exactly_one_of": [
+              "command",
+              "role"
+            ]
+          }
+        ]
+      },
+      "about": "The steps, in order. A step is a command (Treadle runs it) or a role's work: exactly one of command and role is set."
+    },
+    {
+      "name": "cases",
+      "kind": "list",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {
+            "name": "name",
+            "kind": "text",
+            "about": "The case's name."
+          },
+          {
+            "name": "given",
+            "kind": "text",
+            "about": "The starting state."
+          },
+          {
+            "name": "when",
+            "kind": "text",
+            "about": "What happens."
+          },
+          {
+            "name": "then",
+            "kind": "text",
+            "about": "What should follow."
+          },
+          {
+            "name": "test",
+            "kind": "text",
+            "about": "The test that pins it."
+          }
+        ]
+      },
+      "about": "The cases the work must meet."
+    },
+    {
+      "name": "checks",
+      "kind": "list",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {
+            "name": "name",
+            "kind": "text",
+            "about": "The check's name."
+          },
+          {
+            "name": "command",
+            "kind": "ref",
+            "ref": "command",
+            "about": "The command that runs the check."
+          },
+          {
+            "name": "time_limit_seconds",
+            "kind": "ref",
+            "ref": "limit",
+            "about": "The most time the check's command may take."
+          }
+        ]
+      },
+      "about": "Commands Treadle runs after the steps; exit code 0 is met. A fix item may not restate a check it inherits, and a new check needs a name no ancestor uses; that needs the ancestors and is read by Treadle when it runs, not by the shape."
+    },
+    {
+      "name": "inherits_checks_from",
+      "kind": "list",
+      "items": {
+        "kind": "ref",
+        "ref": "id"
+      },
+      "about": "Items whose checks this item inherits by reference, nearest first; empty for a first item."
+    },
+    {
+      "name": "earlier_observed",
+      "kind": "list",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {
+            "name": "name",
+            "kind": "text",
+            "about": "The fact's, step's or check's name."
+          },
+          {
+            "name": "phase",
+            "kind": "ref",
+            "ref": "phase_word",
+            "about": "Which part of the pick."
+          },
+          {
+            "name": "exit_code",
+            "kind": "integer",
+            "nullable": true,
+            "about": "The observed exit code, or null."
+          },
+          {
+            "name": "output_tail",
+            "kind": "text",
+            "blank_ok": true,
+            "about": "The tail of the output as observed; may be empty."
+          }
+        ]
+      },
+      "about": "What the earlier attempt observed, for a fix item: each fact, step and check that did not end as the item wished, with its exit code and the tail of its output. Observed, never claimed; the judge's reasons are in parent.reason. Empty for a first item."
+    },
+    {
+      "name": "outside",
+      "kind": "list",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {
+            "name": "what",
+            "kind": "text",
+            "about": "What is outside."
+          },
+          {
+            "name": "repository",
+            "kind": "ref",
+            "ref": "any_repository",
+            "nullable": true,
+            "about": "The repository it lives in, or null."
+          }
+        ]
+      },
+      "about": "What is outside the work. Treadle writes it into the instruction; nothing checks that the work kept outside it."
+    },
+    {
+      "name": "additional_context",
+      "kind": "text",
+      "blank_ok": true,
+      "about": "Facts a person adds; may be empty."
+    }
+  ]
+}
