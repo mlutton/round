@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from treadle import place, schema
+from treadle.core import shapes
 
 USAGE = (
     "usage: python3 -m treadle validate item|outcome <file>\n"
@@ -22,7 +23,7 @@ def main(argv: list[str]) -> int:
         print(commit)
         return 0
 
-    if len(argv) != 3 or argv[0] != "validate" or argv[1] not in schema.NAMES:
+    if len(argv) != 3 or argv[0] != "validate" or argv[1] not in shapes.KINDS:
         print(USAGE, file=sys.stderr)
         return 2
     try:
@@ -34,7 +35,7 @@ def main(argv: list[str]) -> int:
     if problem is not None:
         print(f"cannot read {argv[2]} as JSON: {problem}", file=sys.stderr)
         return 2
-    problems = schema.judge(document, schema.load_schema(argv[1]))
+    problems = schema.judge(document, schema.load_schema(shapes.shape_name(argv[1], document)))
     if problems:
         for line in problems:
             print(line)

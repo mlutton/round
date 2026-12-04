@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [tool.setuptools]
-packages = ["treadle"]
+packages = ["treadle", "treadle.core", "treadle.shell"]
 
 [tool.setuptools.package-data]
 treadle = ["data/*.json"]
