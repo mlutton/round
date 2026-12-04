@@ -208,10 +208,11 @@ def keep_closing(state: Path, repository: str, place_id: str, run_id: str, closi
     state = _real(state)
     clone = ensure_clone(state, repository)
     _ok(core.check_place_id(place_id))
+    os.close(_open_places(state))  # places must be a real folder, not a link
     place = state / core.PLACES / place_id
     args = _ok(core.fetch_closing_args(str(place), run_id, closing))
     reference = _ok(core.run_reference(run_id))
-    _ok(core.check_reference_unused(_git_succeeds(clone, "show-ref", "--verify", "--quiet", reference), reference))
+    _ok(core.check_reference_unused(bool(_git(clone, "for-each-ref", "--format=%(refname)", reference)), reference))
     _git(clone, *args)
     try:
         _ok(core.check_head(_git(clone, "rev-parse", "--verify", f"{reference}^{{commit}}"), closing))
@@ -260,13 +261,17 @@ def _remove_entry(parent_fd: int, name: str, places_device: int) -> None:
     if action == "unlink":
         os.unlink(name, dir_fd=parent_fd)
         return
-    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+    pin = os.open(name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)  # opens whatever its mode
     try:
-        now = os.fstat(fd)
+        now = os.fstat(pin)
         if (now.st_dev, now.st_ino) != (seen.st_dev, seen.st_ino):
             raise PlaceError(core._refuse(core.UNSAFE, "swapped", f"{name} changed while it was being removed"))
         if now.st_mode & 0o700 != 0o700:
-            os.fchmod(fd, now.st_mode | 0o700)  # a read-only folder inside a place: made writable by descriptor
+            os.chmod(f"/proc/self/fd/{pin}", now.st_mode | 0o700)  # a read-only folder: made writable through the pinned folder
+        fd = os.open(f"/proc/self/fd/{pin}", os.O_RDONLY | os.O_DIRECTORY)
+    finally:
+        os.close(pin)
+    try:
         for child in os.listdir(fd):
             _remove_entry(fd, child, places_device)
     finally:
@@ -276,6 +281,7 @@ def _remove_entry(parent_fd: int, name: str, places_device: int) -> None:
 
 def _remove_in(places_fd: int, name: str) -> None:
     """Remove one named entry of the open places folder; any failure is a PlaceError."""
+    _ok(core.check_place_id(name))
     try:
         kind = "missing"
         try:

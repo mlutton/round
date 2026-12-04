@@ -366,6 +366,9 @@ class RemovalSafetyTests(Base):
         (folder / "ro" / "deeper" / "f").write_text("x\n")
         (folder / "ro" / "deeper").chmod(0o500)
         (folder / "ro").chmod(0o500)
+        (folder / "zero").mkdir()
+        (folder / "zero" / "f").write_text("x\n")
+        (folder / "zero").chmod(0o000)
         place.remove_place(self.state, "p1")
         self.assertFalse(os.path.lexists(folder))
 
