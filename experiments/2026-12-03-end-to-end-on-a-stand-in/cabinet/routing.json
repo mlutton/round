@@ -1,0 +1,21 @@
+{
+  "schema": "routing/0",
+  "about": "Which executor plays each role. Placeholders {stand_in} (the stand-in scripts' folder) and {steer} (the run's steering word) are filled by Treadle. A real vendor entry would have no program or arguments; see the README.",
+  "roles": {
+    "builder": {
+      "vendor": "stand-in",
+      "model": "stand-in",
+      "effort": "none",
+      "program": "{stand_in}/builder.py",
+      "arguments": ["{steer}"]
+    },
+    "judge": {
+      "vendor": "stand-in",
+      "model": "stand-in",
+      "effort": "none",
+      "program": "{stand_in}/judge.py",
+      "arguments": [],
+      "time_limit_seconds": 60
+    }
+  }
+}

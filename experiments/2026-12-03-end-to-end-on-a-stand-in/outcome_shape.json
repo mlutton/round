@@ -1,0 +1,165 @@
+{
+  "schema_version": 0,
+  "about": "The prototype's own outcome shape, in Treadle's shape language. Observed facts and the executor's claims are in separate fields; the judge's verdict is apart from the checks' results. Every path is relative to the output folder.",
+  "defs": {
+    "hex40": {"kind": "pattern", "pattern": "[0-9a-f]{40}", "expects": "40 lower-case hex characters", "about": "A commit id."},
+    "hex64": {"kind": "pattern", "pattern": "[0-9a-f]{64}", "expects": "64 lower-case hex characters", "about": "A sha256."},
+    "utc_time": {"kind": "pattern", "pattern": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z", "expects": "a UTC time such as 2026-01-02T03:04:05Z", "about": "A time in UTC."},
+    "file": {
+      "kind": "object",
+      "about": "A file by path and sha256.",
+      "fields": [
+        {"name": "path", "kind": "text", "about": "Where the file is."},
+        {"name": "sha256", "kind": "ref", "ref": "hex64", "about": "Its sha256."}
+      ]
+    },
+    "text_list": {"kind": "list", "items": {"kind": "text"}, "about": "A list of text."}
+  },
+  "fields": [
+    {"name": "schema", "kind": "const", "value": "outcome/e2e-0", "about": "The shape and its version."},
+    {"name": "item_id", "kind": "text", "about": "The item's id."},
+    {"name": "item_sha256", "kind": "ref", "ref": "hex64", "about": "The sha256 of the item file's bytes."},
+    {
+      "name": "ending",
+      "kind": "word",
+      "words": ["pass", "fix", "no_verdict", "facts_not_met", "refused", "stopped", "record_refused"],
+      "about": "How the pick ended. pass and fix are the judge's verdict; no_verdict: the judge ran and gave none that could be read; facts_not_met: a starting fact differed; refused: Shuttle refused or could not start a run; stopped: a run ended some other way than by itself with exit code 0; record_refused: a record had a version this prototype does not read."
+    },
+    {"name": "stopped_at", "kind": "text", "nullable": true, "about": "The request id of the run that ended the pick early, or null."},
+    {
+      "name": "attempt",
+      "kind": "object",
+      "about": "This attempt.",
+      "fields": [
+        {"name": "started", "kind": "ref", "ref": "utc_time", "about": "When it started."},
+        {"name": "ended", "kind": "ref", "ref": "utc_time", "about": "When it ended."},
+        {"name": "treadle_commit", "kind": "text", "about": "Treadle's commit."},
+        {"name": "shuttle_commit", "kind": "text", "about": "The commit Shuttle ran from."},
+        {"name": "record_version_accepted", "kind": "const", "value": 12, "about": "The only record version read."},
+        {"name": "routing_sha256", "kind": "ref", "ref": "hex64", "about": "The routing file's sha256 at run time."}
+      ]
+    },
+    {
+      "name": "runs",
+      "kind": "list",
+      "about": "One entry per Shuttle run, in order.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "name", "kind": "text", "about": "The fact's, step's or check's name; the judge's is `judge`."},
+          {"name": "phase", "kind": "word", "words": ["fact", "step", "check", "judge"], "about": "Which part of the pick."},
+          {"name": "by", "kind": "word", "words": ["command", "role"], "about": "command or a role's work."},
+          {"name": "role", "kind": "text", "nullable": true, "about": "The role, when by is role."},
+          {"name": "request_id", "kind": "text", "about": "Shuttle's request id."},
+          {
+            "name": "sent",
+            "kind": "object",
+            "about": "What Treadle sent.",
+            "fields": [
+              {"name": "instruction_sha256", "kind": "ref", "ref": "hex64", "nullable": true, "about": "The sha256 of the instruction text, or null when none was sent."},
+              {
+                "name": "references",
+                "kind": "list",
+                "about": "Role and model files, by hash at run time.",
+                "items": {
+                  "kind": "object",
+                  "fields": [
+                    {"name": "name", "kind": "text", "about": "The reference's name."},
+                    {"name": "file", "kind": "text", "about": "The file, relative to the cabinet folder."},
+                    {"name": "sha256", "kind": "ref", "ref": "hex64", "about": "Its sha256."},
+                    {"name": "size", "kind": "integer", "at_least": 0, "about": "Its size in bytes."}
+                  ]
+                }
+              },
+              {
+                "name": "routed_to",
+                "kind": "object",
+                "nullable": true,
+                "about": "What the routing file said for the role; null for a command.",
+                "fields": [
+                  {"name": "vendor", "kind": "text", "about": "The vendor."},
+                  {"name": "model", "kind": "text", "about": "The model."},
+                  {"name": "effort", "kind": "text", "about": "The effort."}
+                ]
+              }
+            ]
+          },
+          {
+            "name": "observed",
+            "kind": "object",
+            "about": "What Shuttle's record and the place show.",
+            "fields": [
+              {"name": "place", "kind": "text", "about": "This run's own place."},
+              {"name": "place_made_from", "kind": "ref", "ref": "hex40", "about": "The commit the place was made from."},
+              {"name": "place_source", "kind": "text", "about": "How: the fixture, or the freeze reference of the previous run, or the previous place's head."},
+              {"name": "ending", "kind": "text", "about": "Shuttle's ending, or no_record."},
+              {"name": "reason", "kind": "text", "nullable": true, "about": "Shuttle's reason code, or null."},
+              {"name": "reason_text", "kind": "text", "nullable": true, "about": "Shuttle's reason text, or null."},
+              {"name": "exit_code", "kind": "integer", "nullable": true, "about": "The executor's exit code, or null."},
+              {"name": "commit_before", "kind": "ref", "ref": "hex40", "nullable": true, "about": "The place's commit when the run opened."},
+              {"name": "commit_after", "kind": "ref", "ref": "hex40", "nullable": true, "about": "The closing commit."},
+              {"name": "continues_previous_run", "kind": "bool", "nullable": true, "about": "Whether commit_before is the previous run's commit_after; null for the first run or when either is unknown."},
+              {"name": "reference_hashes_match", "kind": "bool", "nullable": true, "about": "Whether the hashes Shuttle saw for the reference files are the hashes Treadle sent; null when none were sent."},
+              {"name": "files_added", "kind": "integer", "nullable": true, "about": "Files added, from the record."},
+              {"name": "files_changed", "kind": "integer", "nullable": true, "about": "Files changed."},
+              {"name": "files_deleted", "kind": "integer", "nullable": true, "about": "Files deleted."},
+              {"name": "record", "kind": "ref", "ref": "file", "nullable": true, "about": "Shuttle's outcome record."},
+              {"name": "statement_state", "kind": "text", "nullable": true, "about": "Shuttle's word for the statement: none, right_shape or wrong_shape."},
+              {"name": "statement_file", "kind": "ref", "ref": "file", "nullable": true, "about": "The kept copy of the statement."},
+              {"name": "standard_output", "kind": "ref", "ref": "file", "nullable": true, "about": "The kept standard output."},
+              {"name": "standard_error", "kind": "ref", "ref": "file", "nullable": true, "about": "The kept standard error."}
+            ]
+          },
+          {"name": "claimed", "kind": "json_object", "nullable": true, "about": "The executor's statement as kept, or null. Never an observation."},
+          {
+            "name": "reading",
+            "kind": "object",
+            "nullable": true,
+            "about": "Treadle's own comparison of the observation with what the item expects; null for steps and the judge.",
+            "fields": [
+              {"name": "expected", "kind": "text", "about": "What was expected."},
+              {"name": "met", "kind": "bool", "about": "Whether the observation matched."}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "checks",
+      "kind": "list",
+      "about": "The checks' results as handed to the judge.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "name", "kind": "text", "about": "The check's name."},
+          {"name": "request_id", "kind": "text", "about": "Its run."},
+          {"name": "exit_code", "kind": "integer", "nullable": true, "about": "The observed exit code."},
+          {"name": "met", "kind": "bool", "about": "Whether the exit code was 0."}
+        ]
+      }
+    },
+    {
+      "name": "judge",
+      "kind": "object",
+      "nullable": true,
+      "about": "The judge's verdict, apart from the checks; null when no judge ran. All of it is the judge's claim.",
+      "fields": [
+        {"name": "request_id", "kind": "text", "about": "The judge's run."},
+        {"name": "verdict", "kind": "word", "words": ["pass", "fix", "none"], "about": "The verdict read from the first line of the summary; none when it could not be read."},
+        {"name": "verdict_line", "kind": "text", "blank_ok": true, "about": "That first line as written, or empty."},
+        {"name": "reasons", "kind": "ref", "ref": "text_list", "about": "The judge's not_done_as_asked items."}
+      ]
+    },
+    {
+      "name": "linked_item",
+      "kind": "object",
+      "nullable": true,
+      "about": "The item written for a fix, or null.",
+      "fields": [
+        {"name": "id", "kind": "text", "about": "Its id."},
+        {"name": "link", "kind": "word", "words": ["fix"], "about": "The link."},
+        {"name": "file", "kind": "ref", "ref": "file", "about": "Where it is."}
+      ]
+    }
+  ]
+}
