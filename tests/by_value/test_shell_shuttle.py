@@ -55,7 +55,7 @@ class TempCase(unittest.TestCase):
 
 class ReadFromDisk(TempCase):
     def test_a_record_and_its_kept_files(self):
-        result = shell.read_record(copy_set("build-done", self.root))
+        result = shell.read_record(copy_set("role-done", self.root))
         self.assertEqual((result.ending, result.statement["claim"]), ("ended_by_itself", "done"))
         self.assertEqual(result.record_sha256, hashlib.sha256((self.root / "slugify-r04.outcome.json").read_bytes()).hexdigest())
         self.assertEqual(result.record_path, str(self.root / "slugify-r04.outcome.json"))
@@ -65,17 +65,17 @@ class ReadFromDisk(TempCase):
         self.refused(core.RECORD_MISSING, self.root / "nothing.outcome.json")
 
     def test_kept_file_changed_on_disk(self):
-        record = copy_set("build-done", self.root)
+        record = copy_set("role-done", self.root)
         (self.root / "slugify-r04.statement.kept").write_text('{"claim": "done"}')
         self.refused(core.HASH_MISMATCH, record)
 
     def test_kept_file_missing_on_disk(self):
-        record = copy_set("build-done", self.root)
+        record = copy_set("role-done", self.root)
         (self.root / "slugify-r04.statement.kept").unlink()
         self.refused(core.KEPT_FILE_UNUSABLE, record)
 
     def test_kept_file_that_is_a_link(self):
-        record = copy_set("build-done", self.root)
+        record = copy_set("role-done", self.root)
         kept = self.root / "slugify-r04.statement.kept"
         real = self.root / "elsewhere"
         shutil.move(kept, real)
@@ -211,10 +211,20 @@ class Running(TempCase):
         self.assertEqual(seen, core.build_document(a_call(self.root)))
 
     def test_run_raises_a_refused_record(self):
-        checkout = self.fake("copy-then-tamper", "build-done", "slugify-r04")
+        checkout = self.fake("copy-then-tamper", "role-done", "slugify-r04")
+        shape = json.loads((ROOT / "tests/data/shuttle-contract/samples/shapes/hand-off.json").read_text())["shape"]
+        call = a_call(self.root, "role", instruction="do", statement_path=self.root / "statement.json", statement_shape=shape)
         with self.assertRaises(core.RecordRefused) as caught:
-            shell.run(a_call(self.root, "role"), checkout, self.root / "documents")
+            shell.run(call, checkout, self.root / "documents")
         self.assertEqual(caught.exception.kind, core.HASH_MISMATCH)
+
+    def test_run_refuses_a_record_of_another_shape_than_it_sent(self):
+        checkout = self.fake("copy", "judge-done", "slugify-r07")
+        shape = {"fields": [{"name": "other", "kind": "text", "about": "Something else."}]}
+        call = a_call(self.root, "judge", instruction="do", statement_path=self.root / "statement.json", statement_shape=shape)
+        with self.assertRaises(core.RecordRefused) as caught:
+            shell.run(call, checkout, self.root / "documents")
+        self.assertEqual(caught.exception.kind, core.SHAPE_MISMATCH)
 
     def test_no_record_when_shuttle_refuses(self):
         result = shell.run(a_call(self.root), self.fake("refuse"), self.root / "documents")

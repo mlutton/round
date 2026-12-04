@@ -1,16 +1,16 @@
 {
   "header": {
-    "record_id": "6b31d9c1415f4162b4644b9eeb8e3e84",
+    "record_id": "00000000000000000000000000000003",
     "record_type": "outcome",
-    "time": "2026-12-04T04:52:10.520+00:00",
-    "request_id": "slugify-r04",
-    "thread": "slug-requests",
+    "time": "2026-01-01T00:00:00.000+00:00",
+    "request_id": "inj-1",
+    "thread": "t",
     "round": 1,
     "parent_session": "none",
     "asked_by": "none",
-    "kind": "build",
+    "kind": "statement_in_notice",
     "executor_name": "command",
-    "record_version": 12
+    "record_version": 13
   },
   "receipt": {
     "ending": {
@@ -32,7 +32,7 @@
       },
       "receipt_id": {
         "state": "value",
-        "value": "33651ec2fb1e44e6920533591158877b"
+        "value": "00000000000000000000000000000002"
       },
       "everything_stopped": {
         "state": "value",
@@ -46,15 +46,15 @@
       },
       "host": {
         "state": "value",
-        "value": "example-host"
+        "value": "sim-host"
       },
       "started_at": {
         "state": "value",
-        "value": "2026-12-04T04:52:10.429+00:00"
+        "value": "2026-01-01T00:00:00.000+00:00"
       },
       "ended_at": {
         "state": "value",
-        "value": "2026-12-04T04:52:10.477+00:00"
+        "value": "2026-01-01T00:00:00.000+00:00"
       },
       "observed_runtime": {
         "state": "not built",
@@ -62,19 +62,19 @@
       },
       "duration_gates_seconds": {
         "state": "value",
-        "value": 2.4070031940937042e-06
+        "value": 0.0
       },
       "duration_opening_freeze_seconds": {
         "state": "value",
-        "value": 0.00421331002144143
+        "value": 0.0
       },
       "duration_executor_seconds": {
         "state": "value",
-        "value": 0.048080335021950305
+        "value": 0.0
       },
       "duration_closing_freeze_seconds": {
         "state": "value",
-        "value": 0.036998089984990656
+        "value": 0.0
       },
       "duration_delivery_seconds": {
         "state": "not built",
@@ -82,27 +82,23 @@
       },
       "input_hash": {
         "state": "value",
-        "value": "ff52cbd587dc9dbf273edeef64e25d9fe28ee17dddd092c54fc7d85f2ec22cc6"
+        "value": "00063ce43ef0f1337eb73d3676a95e0bbf8f02aacd84455efb7381afdf36318e"
       },
       "reference_hashes": {
-        "state": "value",
-        "value": {
-          "roles-builder-how-to-hand-back": "45fc14ffa994d24f29de0e78090cad33c1a1a06b34a12761dace0690a59e7c3e",
-          "roles-builder-what-a-builder-does": "32f06c53b4a294cc5592e827160e70f5a9e2bc082abe86743313e21ea89c290d",
-          "models-stand-in-wording": "a87e1f33eb5d85633e3a3ce2a2c50b18e86495e9b5d39e3e031b8c10d24877be"
-        }
+        "state": "none",
+        "value": null
       },
       "fingerprint_before": {
         "state": "value",
-        "value": "f372edd9021d7765b43c593c16f726cfcbe8e28a"
+        "value": "695226c6d7cad4a0c02c3720f6e96ac2403a3b7c"
       },
       "fingerprint_after": {
         "state": "value",
-        "value": "96bf9f2fdda9e16feb85169a22677cd56c6afb55"
+        "value": "695226c6d7cad4a0c02c3720f6e96ac2403a3b7c"
       },
       "changed_nothing": {
         "state": "value",
-        "value": false
+        "value": true
       },
       "files_added": {
         "state": "value",
@@ -110,7 +106,7 @@
       },
       "files_changed": {
         "state": "value",
-        "value": 1
+        "value": 0
       },
       "files_deleted": {
         "state": "value",
@@ -155,14 +151,14 @@
       "standard_output_kept": {
         "state": "value",
         "value": {
-          "kept_at": "{records}/slugify-r04.standard-output.kept",
+          "kept_at": "/records/inj-1.standard-output.kept",
           "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         }
       },
       "standard_error_kept": {
         "state": "value",
         "value": {
-          "kept_at": "{records}/slugify-r04.standard-error.kept",
+          "kept_at": "/records/inj-1.standard-error.kept",
           "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         }
       },
@@ -218,7 +214,7 @@
         "state": "value",
         "value": {
           "asked": false,
-          "reason": "driver_cannot_resume",
+          "reason": "kind_without_setup_call",
           "ended": null,
           "answer": "no_answer",
           "seconds": null
@@ -231,14 +227,14 @@
           "reason": null,
           "ended": "by_itself",
           "answer": "no_answer",
-          "seconds": 0.048080335021950305
+          "seconds": 0.0
         }
       },
       "closing_part": {
         "state": "value",
         "value": {
           "asked": false,
-          "reason": "driver_cannot_resume",
+          "reason": "kind_without_closing_call",
           "ended": null,
           "answer": "no_answer",
           "seconds": null
@@ -402,15 +398,15 @@
       },
       "statement_hash": {
         "state": "value",
-        "value": "e6689d06fd3c7e52330255df0ab4b16919e6d9c466b2bc57722d5e1bb6603fc3"
+        "value": "514e0520047ea75f0820502c4258762adaf1182047a2c02115be95ecba61f32d"
       },
       "statement_location": {
         "state": "value",
-        "value": "{records}/slugify-r04.statement.kept"
+        "value": "/records/inj-1.statement.kept"
       },
-      "claim": {
+      "statement_shape_hash": {
         "state": "value",
-        "value": "done"
+        "value": "b1e983d75398e982b3760342c6c3180117e6fd566093740aba201f320d7d9bc4"
       }
     }
   }

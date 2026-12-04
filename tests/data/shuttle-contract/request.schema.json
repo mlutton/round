@@ -1,0 +1,495 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A Shuttle request: the input document",
+  "x-contract-version": 2,
+  "description": "The document a caller gives `run` and `check`. The version is the document's own `format_version`. What a schema cannot say is checked when Shuttle runs: that the instruction's hash is the hash of the instruction, that the place is a clean working copy, that each reference and the statement location are as described, and that a shape stays within its limits (no two fields of an object with one name; at most 6 levels, 64 fields and items, 32768 bytes written out).",
+  "type": "object",
+  "properties": {
+    "format_version": {
+      "const": 2
+    },
+    "request_id": {
+      "type": "string",
+      "pattern": "^[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-]{1,64}$"
+    },
+    "records_location": {
+      "type": "string",
+      "minLength": 1
+    },
+    "thread": {
+      "type": "string",
+      "minLength": 1
+    },
+    "round": {
+      "type": "integer"
+    },
+    "kind": {
+      "enum": [
+        "statement_in_closing_call",
+        "statement_in_notice",
+        "plain"
+      ]
+    },
+    "parent_session": {
+      "type": "string",
+      "minLength": 1
+    },
+    "asked_by": {
+      "type": "string",
+      "minLength": 1
+    },
+    "time_limit_seconds": {
+      "type": "number",
+      "minimum": 1e-06,
+      "maximum": 1000000000
+    },
+    "environment": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-]+$"
+      }
+    },
+    "executor": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "const": "command"
+            },
+            "settings": {
+              "type": "object",
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "arguments": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "command",
+                "arguments"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "name",
+            "settings"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "const": "codex"
+            },
+            "settings": {
+              "type": "object",
+              "properties": {
+                "model": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "effort": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "model"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "name",
+            "settings"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "instruction": {
+      "type": "string"
+    },
+    "instruction_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "references": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hash": {
+            "type": "string",
+            "minLength": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "hash_source": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "hash",
+          "size",
+          "hash_source"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "gates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1
+          },
+          "arguments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limit_seconds": {
+            "type": "number",
+            "minimum": 1e-06,
+            "maximum": 1000000000
+          }
+        },
+        "required": [
+          "name",
+          "command",
+          "arguments",
+          "limit_seconds"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "statement_location": {
+      "type": "string"
+    },
+    "statement_shape": {
+      "$ref": "#/$defs/statement_shape"
+    },
+    "reach": {
+      "type": "object",
+      "properties": {
+        "visible": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "place": {
+      "type": "string",
+      "minLength": 1
+    },
+    "freeze_limit_seconds": {
+      "type": "number",
+      "minimum": 1e-06,
+      "maximum": 1000000000
+    },
+    "memory_limit_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4611686018427387904
+    },
+    "network": {
+      "enum": [
+        "on",
+        "off"
+      ]
+    },
+    "changes_to_place": {
+      "enum": [
+        "allowed",
+        "not"
+      ]
+    }
+  },
+  "required": [
+    "format_version",
+    "records_location",
+    "thread",
+    "round",
+    "kind",
+    "time_limit_seconds",
+    "executor",
+    "place"
+  ],
+  "additionalProperties": false,
+  "dependentRequired": {
+    "instruction": [
+      "instruction_hash"
+    ],
+    "instruction_hash": [
+      "instruction"
+    ]
+  },
+  "if": {
+    "properties": {
+      "kind": {
+        "enum": [
+          "statement_in_closing_call",
+          "statement_in_notice"
+        ]
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
+  "then": {
+    "required": [
+      "instruction",
+      "instruction_hash",
+      "statement_location",
+      "statement_shape"
+    ]
+  },
+  "else": {
+    "properties": {
+      "statement_location": false,
+      "statement_shape": false
+    }
+  },
+  "$defs": {
+    "statement_shape": {
+      "type": "object",
+      "properties": {
+        "fields": {
+          "$ref": "#/$defs/statement_shape_fields"
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "statement_shape_fields": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/statement_shape_field"
+      },
+      "minItems": 1
+    },
+    "statement_shape_field": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "word"
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-]{1,64}$"
+            },
+            "about": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "words": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "minItems": 1,
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "about",
+            "words"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "text"
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-]{1,64}$"
+            },
+            "about": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "about"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "list"
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-]{1,64}$"
+            },
+            "about": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "items": {
+              "$ref": "#/$defs/statement_shape_item"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "about",
+            "items"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "object"
+            },
+            "name": {
+              "type": "string",
+              "pattern": "^[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-]{1,64}$"
+            },
+            "about": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1000
+            },
+            "fields": {
+              "$ref": "#/$defs/statement_shape_fields"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "about",
+            "fields"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "statement_shape_item": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "word"
+            },
+            "words": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              "minItems": 1,
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "kind",
+            "words"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "text"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "list"
+            },
+            "items": {
+              "$ref": "#/$defs/statement_shape_item"
+            }
+          },
+          "required": [
+            "kind",
+            "items"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "object"
+            },
+            "fields": {
+              "$ref": "#/$defs/statement_shape_fields"
+            }
+          },
+          "required": [
+            "kind",
+            "fields"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

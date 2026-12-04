@@ -1,1 +1,0 @@
-{"claim": "done", "summary": "Wrote slugify in slug.py.", "asked_for": "Implement slugify so the three cases hold.", "evidence": [], "failures": [], "not_done_as_asked": [], "not_tested": ["I did not run the tests."], "feedback": "None."}

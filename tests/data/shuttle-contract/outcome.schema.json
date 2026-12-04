@@ -1,0 +1,2527 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A Shuttle outcome record: <request id>.outcome.json",
+  "x-contract-version": 13,
+  "description": "The record Shuttle writes when a run ends or is refused. Every receipt field is a pair of a state and a value: `value` holds the value; `none` (looked, found nothing), `cannot tell` (could not look) and `not built` (its step is not built yet) hold null. A field lists the states it can be in.",
+  "type": "object",
+  "properties": {
+    "header": {
+      "type": "object",
+      "properties": {
+        "record_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "record_type": {
+          "const": "outcome"
+        },
+        "time": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-]{1,64}$"
+        },
+        "thread": {
+          "type": "string"
+        },
+        "round": {
+          "type": "integer"
+        },
+        "parent_session": {
+          "type": "string"
+        },
+        "asked_by": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "executor_name": {
+          "type": "string"
+        },
+        "record_version": {
+          "const": 13
+        }
+      },
+      "required": [
+        "record_id",
+        "record_type",
+        "time",
+        "request_id",
+        "thread",
+        "round",
+        "parent_session",
+        "asked_by",
+        "kind",
+        "executor_name",
+        "record_version"
+      ],
+      "additionalProperties": false
+    },
+    "receipt": {
+      "type": "object",
+      "properties": {
+        "ending": {
+          "type": "object",
+          "properties": {
+            "ending": {
+              "$ref": "#/$defs/ending.ending-observed"
+            },
+            "reason": {
+              "$ref": "#/$defs/ending.reason-observed"
+            },
+            "failed_step": {
+              "$ref": "#/$defs/ending.failed_step-observed"
+            },
+            "reason_text": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "receipt_id": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "everything_stopped": {
+              "$ref": "#/$defs/boolean-any-state"
+            }
+          },
+          "required": [
+            "ending",
+            "reason",
+            "failed_step",
+            "reason_text",
+            "receipt_id",
+            "everything_stopped"
+          ],
+          "additionalProperties": false
+        },
+        "execution": {
+          "type": "object",
+          "properties": {
+            "execution_version": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "host": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "started_at": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "ended_at": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "observed_runtime": {
+              "$ref": "#/$defs/unspecified-any-state"
+            },
+            "duration_gates_seconds": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "duration_opening_freeze_seconds": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "duration_executor_seconds": {
+              "$ref": "#/$defs/number-observed"
+            },
+            "duration_closing_freeze_seconds": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "duration_delivery_seconds": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "input_hash": {
+              "$ref": "#/$defs/hash-observed"
+            },
+            "reference_hashes": {
+              "$ref": "#/$defs/hashes-observed"
+            },
+            "fingerprint_before": {
+              "$ref": "#/$defs/text-any-state"
+            },
+            "fingerprint_after": {
+              "$ref": "#/$defs/text-any-state"
+            },
+            "changed_nothing": {
+              "$ref": "#/$defs/boolean-any-state"
+            },
+            "files_added": {
+              "$ref": "#/$defs/integer-any-state"
+            },
+            "files_changed": {
+              "$ref": "#/$defs/integer-any-state"
+            },
+            "files_deleted": {
+              "$ref": "#/$defs/integer-any-state"
+            },
+            "files_list_kept_file": {
+              "$ref": "#/$defs/unspecified-any-state"
+            },
+            "delivered": {
+              "$ref": "#/$defs/unspecified-any-state"
+            },
+            "delivery_branch": {
+              "$ref": "#/$defs/unspecified-any-state"
+            },
+            "delivery_branch_reason": {
+              "$ref": "#/$defs/unspecified-any-state"
+            },
+            "exit_code": {
+              "$ref": "#/$defs/integer-observed"
+            },
+            "signal": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "peak_memory_bytes": {
+              "$ref": "#/$defs/unspecified-any-state"
+            },
+            "processor_time_seconds": {
+              "$ref": "#/$defs/unspecified-any-state"
+            },
+            "session_file_kept_at": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "standard_output_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "standard_error_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "final_message_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "instruction_sent_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "instruction_statement_file_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "setup_sent_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "setup_standard_output_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "setup_standard_error_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "setup_final_message_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "closing_sent_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "closing_standard_output_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "closing_standard_error_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "closing_final_message_kept": {
+              "$ref": "#/$defs/kept-any-state"
+            },
+            "statement_asked_by": {
+              "$ref": "#/$defs/execution.statement_asked_by-any-state"
+            },
+            "setup_part": {
+              "$ref": "#/$defs/part-any-state"
+            },
+            "instruction_part": {
+              "$ref": "#/$defs/part-any-state"
+            },
+            "closing_part": {
+              "$ref": "#/$defs/part-any-state"
+            },
+            "anomalies": {
+              "$ref": "#/$defs/anomalies-any-state"
+            },
+            "teardown_failure": {
+              "$ref": "#/$defs/text-any-state"
+            },
+            "stop_reason": {
+              "$ref": "#/$defs/text-any-state"
+            },
+            "stop_asker": {
+              "$ref": "#/$defs/text-any-state"
+            },
+            "setup_questions_version": {
+              "$ref": "#/$defs/text-any-state"
+            },
+            "closing_questions_version": {
+              "$ref": "#/$defs/text-any-state"
+            },
+            "setup_tokens_in": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "setup_tokens_out": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "setup_tokens_cached": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "instruction_tokens_in": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "instruction_tokens_out": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "instruction_tokens_cached": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "closing_tokens_in": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "closing_tokens_out": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "closing_tokens_cached": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "framework_tokens_in": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "framework_tokens_out": {
+              "$ref": "#/$defs/number-any-state"
+            },
+            "framework_tokens_cached": {
+              "$ref": "#/$defs/number-any-state"
+            }
+          },
+          "required": [
+            "execution_version",
+            "host",
+            "started_at",
+            "ended_at",
+            "observed_runtime",
+            "duration_gates_seconds",
+            "duration_opening_freeze_seconds",
+            "duration_executor_seconds",
+            "duration_closing_freeze_seconds",
+            "duration_delivery_seconds",
+            "input_hash",
+            "reference_hashes",
+            "fingerprint_before",
+            "fingerprint_after",
+            "changed_nothing",
+            "files_added",
+            "files_changed",
+            "files_deleted",
+            "files_list_kept_file",
+            "delivered",
+            "delivery_branch",
+            "delivery_branch_reason",
+            "exit_code",
+            "signal",
+            "peak_memory_bytes",
+            "processor_time_seconds",
+            "session_file_kept_at",
+            "standard_output_kept",
+            "standard_error_kept",
+            "final_message_kept",
+            "instruction_sent_kept",
+            "instruction_statement_file_kept",
+            "setup_sent_kept",
+            "setup_standard_output_kept",
+            "setup_standard_error_kept",
+            "setup_final_message_kept",
+            "closing_sent_kept",
+            "closing_standard_output_kept",
+            "closing_standard_error_kept",
+            "closing_final_message_kept",
+            "statement_asked_by",
+            "setup_part",
+            "instruction_part",
+            "closing_part",
+            "anomalies",
+            "teardown_failure",
+            "stop_reason",
+            "stop_asker",
+            "setup_questions_version",
+            "closing_questions_version",
+            "setup_tokens_in",
+            "setup_tokens_out",
+            "setup_tokens_cached",
+            "instruction_tokens_in",
+            "instruction_tokens_out",
+            "instruction_tokens_cached",
+            "closing_tokens_in",
+            "closing_tokens_out",
+            "closing_tokens_cached",
+            "framework_tokens_in",
+            "framework_tokens_out",
+            "framework_tokens_cached"
+          ],
+          "additionalProperties": false
+        },
+        "executor_driver": {
+          "type": "object",
+          "properties": {
+            "executor_driver_name": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "executor_driver_version": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "tool_version": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "model": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "effort": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "tokens_in": {
+              "$ref": "#/$defs/number-observed"
+            },
+            "tokens_out": {
+              "$ref": "#/$defs/number-observed"
+            },
+            "tokens_cached": {
+              "$ref": "#/$defs/number-observed"
+            },
+            "activity": {
+              "$ref": "#/$defs/integer-observed"
+            },
+            "session_id": {
+              "$ref": "#/$defs/text-observed"
+            },
+            "refused_actions": {
+              "$ref": "#/$defs/unspecified-observed"
+            },
+            "quota_level": {
+              "$ref": "#/$defs/number-observed"
+            },
+            "vendor_limit_reached": {
+              "$ref": "#/$defs/boolean-observed"
+            },
+            "vendor_limit_reset": {
+              "$ref": "#/$defs/number-observed"
+            },
+            "tool_made_own_commits": {
+              "$ref": "#/$defs/boolean-observed"
+            },
+            "load_lists_differ": {
+              "$ref": "#/$defs/boolean-observed"
+            },
+            "load_lists_kept_file": {
+              "$ref": "#/$defs/unspecified-observed"
+            },
+            "changed_self_loaded_file": {
+              "$ref": "#/$defs/boolean-observed"
+            },
+            "waiting_question": {
+              "$ref": "#/$defs/text-observed"
+            }
+          },
+          "required": [
+            "executor_driver_name",
+            "executor_driver_version",
+            "tool_version",
+            "model",
+            "effort",
+            "tokens_in",
+            "tokens_out",
+            "tokens_cached",
+            "activity",
+            "session_id",
+            "refused_actions",
+            "quota_level",
+            "vendor_limit_reached",
+            "vendor_limit_reset",
+            "tool_made_own_commits",
+            "load_lists_differ",
+            "load_lists_kept_file",
+            "changed_self_loaded_file",
+            "waiting_question"
+          ],
+          "additionalProperties": false
+        },
+        "executor": {
+          "type": "object",
+          "properties": {
+            "statement_state": {
+              "$ref": "#/$defs/text-any-state"
+            },
+            "statement_hash": {
+              "$ref": "#/$defs/text-any-state"
+            },
+            "statement_location": {
+              "$ref": "#/$defs/text-any-state"
+            },
+            "statement_shape_hash": {
+              "$ref": "#/$defs/hash-any-state"
+            }
+          },
+          "required": [
+            "statement_state",
+            "statement_hash",
+            "statement_location",
+            "statement_shape_hash"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "ending",
+        "execution",
+        "executor_driver",
+        "executor"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "header",
+    "receipt"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "ending.ending-observed": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "enum": [
+                "ended_by_itself",
+                "time_limit",
+                "memory_limit",
+                "stopped_from_outside",
+                "asked_for_a_human",
+                "could_not_start",
+                "execution_failed"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "ending.reason-observed": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "enum": [
+                "time_limit",
+                "memory_limit",
+                "stop_record",
+                "signal",
+                "unknown_format_version",
+                "unknown_field",
+                "unknown_kind",
+                "instruction_hash_mismatch",
+                "reference_missing",
+                "reference_hash_mismatch",
+                "place_missing",
+                "place_not_a_git_checkout",
+                "place_has_filter_attribute",
+                "place_has_uncommitted_changes",
+                "place_has_nested_repository",
+                "statement_location_occupied",
+                "statement_location_in_records",
+                "statement_shape_not_valid",
+                "statement_shape_not_text",
+                "statement_shape_control_character",
+                "statement_shape_unknown_field_kind",
+                "statement_shape_repeated_name",
+                "statement_shape_empty_words",
+                "statement_shape_too_deep",
+                "statement_shape_too_large",
+                "no_time_limit",
+                "memory_cap_unavailable",
+                "records_location_mismatch",
+                "destination_branch_not_at_opening_commit",
+                "destination_branch_checked_out",
+                "request_id_branch_exists",
+                "reach_not_valid",
+                "visible_not_absolute",
+                "visible_missing",
+                "visible_not_a_folder",
+                "visible_overlaps_the_records",
+                "visible_overlaps_the_box",
+                "visible_overlaps_the_runtime_folder",
+                "visible_overlaps_the_home_folder",
+                "unknown_executor",
+                "unknown_setting",
+                "missing_setting",
+                "tool_not_installed",
+                "program_not_visible",
+                "no_login",
+                "request_id_used",
+                "credential_like_value",
+                "gate_said_no",
+                "gate_failed",
+                "setup_failed",
+                "readiness_run_command_failed",
+                "readiness_read_reference_failed",
+                "readiness_write_file_failed",
+                "place_changed_by_setup",
+                "place_not_compared_after_setup",
+                "no_session_id_from_setup",
+                "setup_limit_passed",
+                "setup_call_not_made",
+                "freeze_failed",
+                "launch_failed",
+                "program_not_started",
+                "stopped",
+                "records_location_unusable",
+                "execution_error",
+                "stop_not_confirmed",
+                "closing_freeze_failed",
+                "destination_changed",
+                "delivery_failed",
+                "lost"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "ending.failed_step-observed": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "enum": [
+                "gates",
+                "input_check",
+                "executor_driver_check",
+                "id_claim",
+                "setup",
+                "opening_freeze",
+                "setup_call",
+                "launch",
+                "stop_not_confirmed",
+                "closing_freeze",
+                "delivery"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "text-observed": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "boolean-any-state": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell",
+            "not built"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "not built"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "unspecified-any-state": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell",
+            "not built"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "not built"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "not": {
+                "type": "null"
+              }
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "number-any-state": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell",
+            "not built"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "not built"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "number-observed": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "hash-observed": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "hashes-observed": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "text-any-state": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell",
+            "not built"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "not built"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "integer-any-state": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell",
+            "not built"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "not built"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "integer-observed": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "kept-any-state": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell",
+            "not built"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "not built"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "kept_at": {
+                  "type": "string"
+                },
+                "hash": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kept_at",
+                "hash"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "execution.statement_asked_by-any-state": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell",
+            "not built"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "not built"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "enum": [
+                "closing_call",
+                "single_call"
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "part-any-state": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell",
+            "not built"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "not built"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "asked": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ended": {
+                  "enum": [
+                    null,
+                    "by_itself",
+                    "failed",
+                    "limit_passed",
+                    "stopped"
+                  ]
+                },
+                "answer": {
+                  "type": "string"
+                },
+                "seconds": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "checks": {
+                  "propertyNames": {
+                    "enum": [
+                      "run_command",
+                      "read_reference",
+                      "write_file"
+                    ]
+                  },
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "not_asked": {
+                  "propertyNames": {
+                    "enum": [
+                      "run_command",
+                      "read_reference",
+                      "write_file"
+                    ]
+                  },
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "reply": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "asked",
+                "reason",
+                "ended",
+                "answer",
+                "seconds"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "anomalies-any-state": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell",
+            "not built"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "not built"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "link_on_a_read_path"
+                      },
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "path"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "path_could_not_be_looked_at"
+                      },
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "path"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "statement_file_left_by_first_call"
+                      },
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "path"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "two_session_ids"
+                      },
+                      "count": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "count"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "session_id_not_shaped_like_one"
+                      },
+                      "count": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "count"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "box_not_seen_empty"
+                      },
+                      "call": {
+                        "enum": [
+                          "gate",
+                          "setup",
+                          "setup_freeze",
+                          "instruction",
+                          "freeze",
+                          "closing"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "call"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "child_not_started_by_the_scope_module"
+                      },
+                      "command": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "command"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "const": "entries_left_out"
+                      },
+                      "count": {
+                        "type": "integer"
+                      },
+                      "of": {
+                        "enum": [
+                          "link_on_a_read_path",
+                          "path_could_not_be_looked_at",
+                          "statement_file_left_by_first_call",
+                          "two_session_ids",
+                          "session_id_not_shaped_like_one",
+                          "box_not_seen_empty",
+                          "child_not_started_by_the_scope_module"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "count",
+                      "of"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "unspecified-observed": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "not": {
+                "type": "null"
+              }
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "boolean-observed": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    },
+    "hash-any-state": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "value",
+            "none",
+            "cannot tell",
+            "not built"
+          ]
+        },
+        "value": {}
+      },
+      "required": [
+        "state",
+        "value"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "none"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "cannot tell"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "not built"
+            },
+            "value": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "value"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "state",
+            "value"
+          ]
+        }
+      ]
+    }
+  },
+  "x-reasons-by-ending": {
+    "ended_by_itself": [],
+    "time_limit": [
+      "time_limit"
+    ],
+    "memory_limit": [
+      "memory_limit"
+    ],
+    "stopped_from_outside": [
+      "stop_record",
+      "signal"
+    ],
+    "asked_for_a_human": [],
+    "could_not_start": [
+      "unknown_format_version",
+      "unknown_field",
+      "unknown_kind",
+      "instruction_hash_mismatch",
+      "reference_missing",
+      "reference_hash_mismatch",
+      "place_missing",
+      "place_not_a_git_checkout",
+      "place_has_filter_attribute",
+      "place_has_uncommitted_changes",
+      "place_has_nested_repository",
+      "statement_location_occupied",
+      "statement_location_in_records",
+      "statement_shape_not_valid",
+      "statement_shape_not_text",
+      "statement_shape_control_character",
+      "statement_shape_unknown_field_kind",
+      "statement_shape_repeated_name",
+      "statement_shape_empty_words",
+      "statement_shape_too_deep",
+      "statement_shape_too_large",
+      "no_time_limit",
+      "memory_cap_unavailable",
+      "records_location_mismatch",
+      "destination_branch_not_at_opening_commit",
+      "destination_branch_checked_out",
+      "request_id_branch_exists",
+      "reach_not_valid",
+      "visible_not_absolute",
+      "visible_missing",
+      "visible_not_a_folder",
+      "visible_overlaps_the_records",
+      "visible_overlaps_the_box",
+      "visible_overlaps_the_runtime_folder",
+      "visible_overlaps_the_home_folder",
+      "unknown_executor",
+      "unknown_setting",
+      "missing_setting",
+      "tool_not_installed",
+      "program_not_visible",
+      "no_login",
+      "request_id_used",
+      "credential_like_value",
+      "gate_said_no",
+      "gate_failed",
+      "setup_failed",
+      "readiness_run_command_failed",
+      "readiness_read_reference_failed",
+      "readiness_write_file_failed",
+      "place_changed_by_setup",
+      "place_not_compared_after_setup",
+      "no_session_id_from_setup",
+      "setup_limit_passed",
+      "setup_call_not_made",
+      "freeze_failed",
+      "launch_failed",
+      "program_not_started",
+      "stopped",
+      "records_location_unusable",
+      "execution_error"
+    ],
+    "execution_failed": [
+      "stop_not_confirmed",
+      "closing_freeze_failed",
+      "destination_changed",
+      "delivery_failed",
+      "lost",
+      "execution_error"
+    ]
+  },
+  "x-failed-steps-by-ending": {
+    "could_not_start": [
+      "gates",
+      "input_check",
+      "executor_driver_check",
+      "id_claim",
+      "setup",
+      "opening_freeze",
+      "setup_call",
+      "launch"
+    ],
+    "execution_failed": [
+      "stop_not_confirmed",
+      "closing_freeze",
+      "delivery"
+    ]
+  },
+  "x-failed-steps-by-reason": {
+    "time_limit": [
+      "none"
+    ],
+    "memory_limit": [
+      "none"
+    ],
+    "stop_record": [
+      "none"
+    ],
+    "signal": [
+      "none"
+    ],
+    "stopped": [
+      "none"
+    ],
+    "request_id_used": [
+      "id_claim"
+    ],
+    "records_location_unusable": [
+      "id_claim"
+    ],
+    "unknown_executor": [
+      "input_check",
+      "executor_driver_check"
+    ],
+    "unknown_setting": [
+      "input_check",
+      "executor_driver_check"
+    ],
+    "missing_setting": [
+      "input_check",
+      "executor_driver_check"
+    ],
+    "tool_not_installed": [
+      "executor_driver_check"
+    ],
+    "program_not_visible": [
+      "executor_driver_check"
+    ],
+    "no_login": [
+      "executor_driver_check"
+    ],
+    "gate_said_no": [
+      "gates"
+    ],
+    "gate_failed": [
+      "gates"
+    ],
+    "setup_failed": [
+      "setup"
+    ],
+    "readiness_run_command_failed": [
+      "setup_call"
+    ],
+    "readiness_read_reference_failed": [
+      "setup_call"
+    ],
+    "readiness_write_file_failed": [
+      "setup_call"
+    ],
+    "place_changed_by_setup": [
+      "setup_call"
+    ],
+    "place_not_compared_after_setup": [
+      "setup_call"
+    ],
+    "no_session_id_from_setup": [
+      "setup_call"
+    ],
+    "setup_limit_passed": [
+      "setup_call"
+    ],
+    "setup_call_not_made": [
+      "setup_call"
+    ],
+    "freeze_failed": [
+      "opening_freeze"
+    ],
+    "launch_failed": [
+      "launch"
+    ],
+    "program_not_started": [
+      "launch"
+    ],
+    "stop_not_confirmed": [
+      "stop_not_confirmed"
+    ],
+    "closing_freeze_failed": [
+      "closing_freeze"
+    ],
+    "destination_changed": [
+      "delivery"
+    ],
+    "delivery_failed": [
+      "delivery"
+    ],
+    "lost": [
+      "cannot tell"
+    ],
+    "execution_error": [
+      "gates",
+      "input_check",
+      "executor_driver_check",
+      "id_claim",
+      "setup",
+      "opening_freeze",
+      "setup_call",
+      "launch",
+      "stop_not_confirmed",
+      "closing_freeze",
+      "delivery",
+      "cannot tell"
+    ],
+    "unknown_format_version": [
+      "input_check"
+    ],
+    "unknown_field": [
+      "input_check"
+    ],
+    "unknown_kind": [
+      "input_check"
+    ],
+    "instruction_hash_mismatch": [
+      "input_check"
+    ],
+    "reference_missing": [
+      "input_check"
+    ],
+    "reference_hash_mismatch": [
+      "input_check"
+    ],
+    "place_missing": [
+      "input_check"
+    ],
+    "place_not_a_git_checkout": [
+      "input_check"
+    ],
+    "place_has_filter_attribute": [
+      "input_check"
+    ],
+    "place_has_uncommitted_changes": [
+      "input_check"
+    ],
+    "place_has_nested_repository": [
+      "input_check"
+    ],
+    "statement_location_occupied": [
+      "input_check"
+    ],
+    "statement_location_in_records": [
+      "input_check"
+    ],
+    "statement_shape_not_valid": [
+      "input_check"
+    ],
+    "statement_shape_not_text": [
+      "input_check"
+    ],
+    "statement_shape_control_character": [
+      "input_check"
+    ],
+    "statement_shape_unknown_field_kind": [
+      "input_check"
+    ],
+    "statement_shape_repeated_name": [
+      "input_check"
+    ],
+    "statement_shape_empty_words": [
+      "input_check"
+    ],
+    "statement_shape_too_deep": [
+      "input_check"
+    ],
+    "statement_shape_too_large": [
+      "input_check"
+    ],
+    "no_time_limit": [
+      "input_check"
+    ],
+    "memory_cap_unavailable": [
+      "input_check"
+    ],
+    "records_location_mismatch": [
+      "input_check"
+    ],
+    "destination_branch_not_at_opening_commit": [
+      "input_check"
+    ],
+    "destination_branch_checked_out": [
+      "input_check"
+    ],
+    "request_id_branch_exists": [
+      "input_check"
+    ],
+    "reach_not_valid": [
+      "input_check"
+    ],
+    "visible_not_absolute": [
+      "input_check"
+    ],
+    "visible_missing": [
+      "input_check"
+    ],
+    "visible_not_a_folder": [
+      "input_check"
+    ],
+    "visible_overlaps_the_records": [
+      "input_check"
+    ],
+    "visible_overlaps_the_box": [
+      "input_check"
+    ],
+    "visible_overlaps_the_runtime_folder": [
+      "input_check"
+    ],
+    "visible_overlaps_the_home_folder": [
+      "input_check"
+    ],
+    "credential_like_value": [
+      "input_check"
+    ]
+  }
+}

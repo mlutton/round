@@ -1,0 +1,389 @@
+{
+  "header": {
+    "record_id": "00000000000000000000000000000003",
+    "record_type": "outcome",
+    "time": "2026-01-01T00:00:00.000+00:00",
+    "request_id": "inj-1",
+    "thread": "t",
+    "round": 1,
+    "parent_session": "none",
+    "asked_by": "none",
+    "kind": "plain",
+    "executor_name": "command",
+    "record_version": 13
+  },
+  "receipt": {
+    "ending": {
+      "ending": {
+        "state": "value",
+        "value": "could_not_start"
+      },
+      "reason": {
+        "state": "value",
+        "value": "unknown_field"
+      },
+      "failed_step": {
+        "state": "value",
+        "value": "input_check"
+      },
+      "reason_text": {
+        "state": "value",
+        "value": "unknown field: no_such_field"
+      },
+      "receipt_id": {
+        "state": "value",
+        "value": "00000000000000000000000000000002"
+      },
+      "everything_stopped": {
+        "state": "none",
+        "value": null
+      }
+    },
+    "execution": {
+      "execution_version": {
+        "state": "value",
+        "value": "0.0.1"
+      },
+      "host": {
+        "state": "value",
+        "value": "sim-host"
+      },
+      "started_at": {
+        "state": "none",
+        "value": null
+      },
+      "ended_at": {
+        "state": "none",
+        "value": null
+      },
+      "observed_runtime": {
+        "state": "none",
+        "value": null
+      },
+      "duration_gates_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "duration_opening_freeze_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "duration_executor_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "duration_closing_freeze_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "duration_delivery_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "input_hash": {
+        "state": "value",
+        "value": "9c83107d6d533ff752b77af1f308e29cb5afbadf2858db477cbbe187673142b7"
+      },
+      "reference_hashes": {
+        "state": "none",
+        "value": null
+      },
+      "fingerprint_before": {
+        "state": "none",
+        "value": null
+      },
+      "fingerprint_after": {
+        "state": "none",
+        "value": null
+      },
+      "changed_nothing": {
+        "state": "none",
+        "value": null
+      },
+      "files_added": {
+        "state": "none",
+        "value": null
+      },
+      "files_changed": {
+        "state": "none",
+        "value": null
+      },
+      "files_deleted": {
+        "state": "none",
+        "value": null
+      },
+      "files_list_kept_file": {
+        "state": "none",
+        "value": null
+      },
+      "delivered": {
+        "state": "none",
+        "value": null
+      },
+      "delivery_branch": {
+        "state": "none",
+        "value": null
+      },
+      "delivery_branch_reason": {
+        "state": "none",
+        "value": null
+      },
+      "exit_code": {
+        "state": "none",
+        "value": null
+      },
+      "signal": {
+        "state": "none",
+        "value": null
+      },
+      "peak_memory_bytes": {
+        "state": "none",
+        "value": null
+      },
+      "processor_time_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "session_file_kept_at": {
+        "state": "none",
+        "value": null
+      },
+      "standard_output_kept": {
+        "state": "none",
+        "value": null
+      },
+      "standard_error_kept": {
+        "state": "none",
+        "value": null
+      },
+      "final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_statement_file_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_standard_output_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_standard_error_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_standard_output_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_standard_error_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "statement_asked_by": {
+        "state": "none",
+        "value": null
+      },
+      "setup_part": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_part": {
+        "state": "none",
+        "value": null
+      },
+      "closing_part": {
+        "state": "none",
+        "value": null
+      },
+      "anomalies": {
+        "state": "none",
+        "value": null
+      },
+      "teardown_failure": {
+        "state": "none",
+        "value": null
+      },
+      "stop_reason": {
+        "state": "none",
+        "value": null
+      },
+      "stop_asker": {
+        "state": "none",
+        "value": null
+      },
+      "setup_questions_version": {
+        "state": "none",
+        "value": null
+      },
+      "closing_questions_version": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_cached": {
+        "state": "none",
+        "value": null
+      }
+    },
+    "executor_driver": {
+      "executor_driver_name": {
+        "state": "none",
+        "value": null
+      },
+      "executor_driver_version": {
+        "state": "none",
+        "value": null
+      },
+      "tool_version": {
+        "state": "none",
+        "value": null
+      },
+      "model": {
+        "state": "none",
+        "value": null
+      },
+      "effort": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "activity": {
+        "state": "none",
+        "value": null
+      },
+      "session_id": {
+        "state": "none",
+        "value": null
+      },
+      "refused_actions": {
+        "state": "none",
+        "value": null
+      },
+      "quota_level": {
+        "state": "none",
+        "value": null
+      },
+      "vendor_limit_reached": {
+        "state": "none",
+        "value": null
+      },
+      "vendor_limit_reset": {
+        "state": "none",
+        "value": null
+      },
+      "tool_made_own_commits": {
+        "state": "none",
+        "value": null
+      },
+      "load_lists_differ": {
+        "state": "none",
+        "value": null
+      },
+      "load_lists_kept_file": {
+        "state": "none",
+        "value": null
+      },
+      "changed_self_loaded_file": {
+        "state": "none",
+        "value": null
+      },
+      "waiting_question": {
+        "state": "none",
+        "value": null
+      }
+    },
+    "executor": {
+      "statement_state": {
+        "state": "none",
+        "value": null
+      },
+      "statement_hash": {
+        "state": "none",
+        "value": null
+      },
+      "statement_location": {
+        "state": "none",
+        "value": null
+      },
+      "statement_shape_hash": {
+        "state": "none",
+        "value": null
+      }
+    }
+  }
+}

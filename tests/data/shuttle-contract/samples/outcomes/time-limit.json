@@ -1,42 +1,42 @@
 {
   "header": {
-    "record_id": "dafdbc09d7174f7b9d7af61fb9fb7f26",
+    "record_id": "00000000000000000000000000000003",
     "record_type": "outcome",
-    "time": "2026-12-04T04:52:13.729+00:00",
-    "request_id": "slugify-r04",
-    "thread": "slug-requests",
+    "time": "2026-01-01T00:00:00.000+00:00",
+    "request_id": "inj-1",
+    "thread": "t",
     "round": 1,
     "parent_session": "none",
     "asked_by": "none",
-    "kind": "build",
+    "kind": "plain",
     "executor_name": "command",
-    "record_version": 12
+    "record_version": 13
   },
   "receipt": {
     "ending": {
       "ending": {
         "state": "value",
-        "value": "could_not_start"
+        "value": "time_limit"
       },
       "reason": {
         "state": "value",
-        "value": "tool_not_installed"
+        "value": "time_limit"
       },
       "failed_step": {
-        "state": "value",
-        "value": "executor_driver_check"
+        "state": "none",
+        "value": null
       },
       "reason_text": {
-        "state": "value",
-        "value": "the command '{program}' was not found; install it or name one that exists"
+        "state": "cannot tell",
+        "value": null
       },
       "receipt_id": {
         "state": "value",
-        "value": "419b7ebc0467402a9d503a0565453db1"
+        "value": "00000000000000000000000000000002"
       },
       "everything_stopped": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": true
       }
     },
     "execution": {
@@ -46,90 +46,86 @@
       },
       "host": {
         "state": "value",
-        "value": "example-host"
+        "value": "sim-host"
       },
       "started_at": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": "2026-01-01T00:00:00.000+00:00"
       },
       "ended_at": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": "2026-01-01T00:00:00.000+00:00"
       },
       "observed_runtime": {
-        "state": "none",
+        "state": "not built",
         "value": null
       },
       "duration_gates_seconds": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": 0.0
       },
       "duration_opening_freeze_seconds": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": 0.0
       },
       "duration_executor_seconds": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": 0.0
       },
       "duration_closing_freeze_seconds": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": 0.0
       },
       "duration_delivery_seconds": {
-        "state": "none",
+        "state": "not built",
         "value": null
       },
       "input_hash": {
         "state": "value",
-        "value": "0a9b1eb9dbf832f1cd4f4181c1b2ad60850d22f3e2a25493a56073623ee01877"
+        "value": "5023567f7cf63decebd679be9d1886e9f8a6ddc475be4749379f12ae19e19b53"
       },
       "reference_hashes": {
-        "state": "value",
-        "value": {
-          "roles-builder-how-to-hand-back": "45fc14ffa994d24f29de0e78090cad33c1a1a06b34a12761dace0690a59e7c3e",
-          "roles-builder-what-a-builder-does": "32f06c53b4a294cc5592e827160e70f5a9e2bc082abe86743313e21ea89c290d",
-          "models-stand-in-wording": "a87e1f33eb5d85633e3a3ce2a2c50b18e86495e9b5d39e3e031b8c10d24877be"
-        }
+        "state": "none",
+        "value": null
       },
       "fingerprint_before": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": "695226c6d7cad4a0c02c3720f6e96ac2403a3b7c"
       },
       "fingerprint_after": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": "695226c6d7cad4a0c02c3720f6e96ac2403a3b7c"
       },
       "changed_nothing": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": true
       },
       "files_added": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": 0
       },
       "files_changed": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": 0
       },
       "files_deleted": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": 0
       },
       "files_list_kept_file": {
-        "state": "none",
+        "state": "not built",
         "value": null
       },
       "delivered": {
-        "state": "none",
+        "state": "not built",
         "value": null
       },
       "delivery_branch": {
-        "state": "none",
+        "state": "not built",
         "value": null
       },
       "delivery_branch_reason": {
-        "state": "none",
+        "state": "not built",
         "value": null
       },
       "exit_code": {
@@ -137,15 +133,15 @@
         "value": null
       },
       "signal": {
-        "state": "none",
+        "state": "cannot tell",
         "value": null
       },
       "peak_memory_bytes": {
-        "state": "none",
+        "state": "not built",
         "value": null
       },
       "processor_time_seconds": {
-        "state": "none",
+        "state": "not built",
         "value": null
       },
       "session_file_kept_at": {
@@ -153,12 +149,18 @@
         "value": null
       },
       "standard_output_kept": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": {
+          "kept_at": "/records/inj-1.standard-output.kept",
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
       },
       "standard_error_kept": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": {
+          "kept_at": "/records/inj-1.standard-error.kept",
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
       },
       "final_message_kept": {
         "state": "none",
@@ -209,16 +211,34 @@
         "value": null
       },
       "setup_part": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": {
+          "asked": false,
+          "reason": "kind_without_setup_call",
+          "ended": null,
+          "answer": "no_answer",
+          "seconds": null
+        }
       },
       "instruction_part": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": {
+          "asked": true,
+          "reason": null,
+          "ended": "limit_passed",
+          "answer": "no_answer",
+          "seconds": 0.0
+        }
       },
       "closing_part": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": {
+          "asked": false,
+          "reason": "kind_without_closing_call",
+          "ended": null,
+          "answer": "no_answer",
+          "seconds": null
+        }
       },
       "anomalies": {
         "state": "none",
@@ -295,12 +315,12 @@
     },
     "executor_driver": {
       "executor_driver_name": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": "command"
       },
       "executor_driver_version": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": "1"
       },
       "tool_version": {
         "state": "none",
@@ -351,8 +371,8 @@
         "value": null
       },
       "tool_made_own_commits": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": false
       },
       "load_lists_differ": {
         "state": "none",
@@ -384,7 +404,7 @@
         "state": "none",
         "value": null
       },
-      "claim": {
+      "statement_shape_hash": {
         "state": "none",
         "value": null
       }

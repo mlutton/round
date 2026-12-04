@@ -1,0 +1,90 @@
+{
+  "shape": {
+    "fields": [
+      {
+        "name": "claim",
+        "kind": "word",
+        "words": [
+          "done",
+          "partly_done",
+          "blocked",
+          "not_done"
+        ],
+        "about": "What the executor says about the work: done, partly_done, blocked or not_done."
+      },
+      {
+        "name": "summary",
+        "kind": "text",
+        "about": "What was done or found, in a few sentences."
+      },
+      {
+        "name": "asked_for",
+        "kind": "text",
+        "about": "What you were asked to do, restated in your own words."
+      },
+      {
+        "name": "evidence",
+        "kind": "list",
+        "items": {
+          "kind": "object",
+          "fields": [
+            {
+              "name": "claim",
+              "kind": "text",
+              "about": "One thing the executor says is true."
+            },
+            {
+              "name": "command",
+              "kind": "text",
+              "about": "A command that shows it, to run again; not a pasted log."
+            }
+          ]
+        },
+        "about": "What shows the claim is true, each as a claim and a command to run. Every command you give as evidence must be one you ran while doing this work and saw succeed; if you ran none, say so in the item instead of giving one. A command that failed goes in failures, not in evidence."
+      },
+      {
+        "name": "failures",
+        "kind": "list",
+        "items": {
+          "kind": "object",
+          "fields": [
+            {
+              "name": "command",
+              "kind": "text",
+              "about": "The command that failed."
+            },
+            {
+              "name": "what_happened",
+              "kind": "text",
+              "about": "What happened when it ran."
+            }
+          ]
+        },
+        "about": "What failed in this session, each as the command and what happened; empty when nothing failed."
+      },
+      {
+        "name": "not_done_as_asked",
+        "kind": "list",
+        "items": {
+          "kind": "text"
+        },
+        "about": "What you were asked for and did not do, or did differently, one thing per item; empty when there is none."
+      },
+      {
+        "name": "not_tested",
+        "kind": "list",
+        "items": {
+          "kind": "text"
+        },
+        "about": "What the executor did not test, one thing per item; empty when nothing was left out."
+      },
+      {
+        "name": "feedback",
+        "kind": "text",
+        "about": "Feedback on the input (the instruction and the references); say so when there is none."
+      }
+    ]
+  },
+  "canonical": "{\"fields\":[{\"about\":\"What the executor says about the work: done, partly_done, blocked or not_done.\",\"kind\":\"word\",\"name\":\"claim\",\"words\":[\"done\",\"partly_done\",\"blocked\",\"not_done\"]},{\"about\":\"What was done or found, in a few sentences.\",\"kind\":\"text\",\"name\":\"summary\"},{\"about\":\"What you were asked to do, restated in your own words.\",\"kind\":\"text\",\"name\":\"asked_for\"},{\"about\":\"What shows the claim is true, each as a claim and a command to run. Every command you give as evidence must be one you ran while doing this work and saw succeed; if you ran none, say so in the item instead of giving one. A command that failed goes in failures, not in evidence.\",\"items\":{\"fields\":[{\"about\":\"One thing the executor says is true.\",\"kind\":\"text\",\"name\":\"claim\"},{\"about\":\"A command that shows it, to run again; not a pasted log.\",\"kind\":\"text\",\"name\":\"command\"}],\"kind\":\"object\"},\"kind\":\"list\",\"name\":\"evidence\"},{\"about\":\"What failed in this session, each as the command and what happened; empty when nothing failed.\",\"items\":{\"fields\":[{\"about\":\"The command that failed.\",\"kind\":\"text\",\"name\":\"command\"},{\"about\":\"What happened when it ran.\",\"kind\":\"text\",\"name\":\"what_happened\"}],\"kind\":\"object\"},\"kind\":\"list\",\"name\":\"failures\"},{\"about\":\"What you were asked for and did not do, or did differently, one thing per item; empty when there is none.\",\"items\":{\"kind\":\"text\"},\"kind\":\"list\",\"name\":\"not_done_as_asked\"},{\"about\":\"What the executor did not test, one thing per item; empty when nothing was left out.\",\"items\":{\"kind\":\"text\"},\"kind\":\"list\",\"name\":\"not_tested\"},{\"about\":\"Feedback on the input (the instruction and the references); say so when there is none.\",\"kind\":\"text\",\"name\":\"feedback\"}]}",
+  "sha256": "f1a38c7a793bf96e24335b9c1d562f6fb910bf3735b299ceaa2e769bafd9c673"
+}
