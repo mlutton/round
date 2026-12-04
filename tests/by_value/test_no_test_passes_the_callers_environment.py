@@ -9,7 +9,8 @@ This reads every .py file under this folder and fails on:
 
 * `os.environ` used for anything but: reading one variable (`os.environ[name]`,
   `os.environ.get(...)`, `name in os.environ`), being the first argument of the
-  helper, or being the mapping `mock.patch.dict` patches in this process;
+  helper, or being the mapping `mock.patch.dict` patches in this process, as a `with` item without
+  `as` or as a decorator (bound to a name, it is the caller's whole environment);
 * `from os import environ`;
 * a subprocess call with no `env=`, `env=None` or only `**kwargs`: the child
   inherits the caller's environment;
@@ -71,6 +72,13 @@ def violations(source: str) -> list[tuple[int, str]]:
         return (isinstance(node, ast.Attribute) and node.attr in ("environ", "environb")
                 and isinstance(node.value, ast.Name) and node.value.id in os_names)
 
+    def unbound(call):
+        """A `with` item without `as`, or a decorator. `patch.dict` hands back `os.environ` itself."""
+        parent = parents.get(call)
+        if isinstance(parent, ast.withitem):
+            return parent.optional_vars is None
+        return call in getattr(parent, "decorator_list", ())
+
     def allowed(node):
         parent = parents.get(node)
         if isinstance(parent, ast.Subscript):
@@ -86,9 +94,9 @@ def violations(source: str) -> list[tuple[int, str]]:
                 return False
             if func.attr == HELPER:
                 return isinstance(func.value, ast.Name) and func.value.id in helper_modules
-            # mock.patch.dict(os.environ, ...)
-            return (func.attr == "dict" and isinstance(func.value, ast.Attribute) and func.value.attr == "patch"
-                    or func.attr == "dict" and isinstance(func.value, ast.Name) and func.value.id == "patch")
+            patches = (func.attr == "dict" and isinstance(func.value, ast.Attribute) and func.value.attr == "patch"
+                       or func.attr == "dict" and isinstance(func.value, ast.Name) and func.value.id == "patch")
+            return patches and unbound(parent)
         return False
 
     def is_subprocess(value):
@@ -137,6 +145,9 @@ class TheRules(unittest.TestCase):
             "e = git_environment(os.environ, os.devnull)",
             "e = core.something(os.environ)",
             "from os import environ",
+            "with mock.patch.dict(os.environ, {'A': '1'}) as e: subprocess.run(['x'], env=e)",
+            "e = mock.patch.dict(os.environ, {'A': '1'}).start()",
+            "p = patch.dict(os.environ)",
             "import os as o\ne = dict(o.environ)",
             "subprocess.run(['x'])",
             "subprocess.run(['x'], env=None)",
@@ -162,6 +173,7 @@ class TheRules(unittest.TestCase):
             "ok = 'PATH' in os.environ",
             "with mock.patch.dict(os.environ, {'A': '1'}): pass",
             "with patch.dict(os.environ, {'A': '1'}): pass",
+            "@mock.patch.dict(os.environ, {'A': '1'})\ndef f(): pass",
             "other.run(['x'])",
         ):
             with self.subTest(source=source):
