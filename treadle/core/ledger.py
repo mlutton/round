@@ -343,6 +343,16 @@ def names_in_listing(listing: str) -> list[str]:
     return [name.rsplit("/", 1)[-1] for name in listing.split("\0") if name]
 
 
+def started_order(listing: str) -> list[str]:
+    """The pick ids in a NUL-separated listing of picks/<id>/item.json paths, first seen first, each once."""
+    seen: dict[str, None] = {}
+    for path in listing.split("\0"):
+        parts = path.split("/")
+        if len(parts) == 3 and parts[0] == PICKS and parts[2] == ITEM_FILE:
+            seen.setdefault(parts[1], None)
+    return list(seen)
+
+
 def ruling_numbers(names: Iterable[str]) -> list[int]:
     return sorted(int(m.group(1)) for n in names if (m := _RULING.fullmatch(n)))
 

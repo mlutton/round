@@ -61,9 +61,11 @@ def lock_file_name(line: object) -> str | Refusal:
 
 @dataclass(frozen=True)
 class PickView:
-    """One pick's state lines, as the ledger holds them (oldest first), and how many ruling files it has."""
+    """One pick: where the ledger started it in its commit order (0 is the oldest), its state lines
+    (oldest first), and how many ruling files it has."""
 
     pick: str
+    order: int
     lines: tuple[Mapping, ...]
     rulings: int = 0
 
@@ -77,9 +79,11 @@ def _last_state(view: PickView) -> str | None:
 
 
 def picks_on_line(line: str, views: Sequence[PickView]) -> list[PickView]:
-    """The picks of one line of work, oldest first (by the time on their first line, then their id)."""
+    """The picks of one line of work, oldest first: in the order the ledger started them.
+
+    No clock and no pick id decides this; a time has seconds and an id is free text."""
     mine = [v for v in views if _first(v).get("line") == line]
-    return sorted(mine, key=lambda v: (str(_first(v).get("started_at", "")), v.pick))
+    return sorted(mine, key=lambda v: v.order)
 
 
 def abandoned_picks(line: str, views: Sequence[PickView], lock_held: bool) -> list[PickView]:
@@ -169,3 +173,8 @@ def plan_pick(
         for v in abandoned_picks(line, views, lock_held=False)
     )
     return PickPlan(abandon, {"state": STARTED, "started_at": now, "pid": pid})
+
+
+def same_file(held: tuple[int, int], at_path: tuple[int, int] | None) -> bool:
+    """Is the file at the lock's path the one the lock was taken on? Each is (device, inode); None is no file."""
+    return at_path is not None and held == at_path

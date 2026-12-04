@@ -64,28 +64,52 @@ def _open_locks_folder(state: Path) -> int:
         raise InFlightRefused(f"the locks folder cannot be opened: {error.strerror}") from error
 
 
-def try_lock(state: Path, line: str) -> int | None:
-    """Take the line's lock without waiting. Return its descriptor, or None if another holds it."""
+LOCK_ATTEMPTS = 3
+
+
+def try_lock(state: Path, line: str, _after_open: Callable[[], None] | None = None) -> int | None:
+    """Take the line's lock without waiting. Return its descriptor, or None if another holds it.
+
+    After the flock the lock file at the path must still be the file locked (core.same_file); if it was
+    removed or replaced in between, that lock is worthless, so try again, and refuse after LOCK_ATTEMPTS.
+    _after_open is for tests: it runs between opening the file and locking it.
+    """
     name = _ok(core.lock_file_name(line))
     folder_fd = _open_locks_folder(state)
     try:
-        fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=folder_fd)
-    except OSError as error:
-        raise InFlightRefused(f"the lock file cannot be opened: {error.strerror}") from error
+        for _ in range(LOCK_ATTEMPTS):
+            try:
+                fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=folder_fd)
+            except OSError as error:
+                raise InFlightRefused(f"the lock file cannot be opened: {error.strerror}") from error
+            if _after_open is not None:
+                _after_open()
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as error:
+                os.close(fd)
+                if error.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+                    return None
+                raise InFlightRefused(f"the lock cannot be taken: {error.strerror}") from error
+            held = os.fstat(fd)
+            try:
+                found = os.stat(name, dir_fd=folder_fd, follow_symlinks=False)
+                at_path = (found.st_dev, found.st_ino)
+            except FileNotFoundError:
+                at_path = None
+            if core.same_file((held.st_dev, held.st_ino), at_path):
+                return fd
+            os.close(fd)
     finally:
         os.close(folder_fd)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError as error:
-        os.close(fd)
-        if error.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
-            return None
-        raise InFlightRefused(f"the lock cannot be taken: {error.strerror}") from error
-    return fd
+    raise InFlightRefused("the lock file keeps being removed or replaced; no lock was taken")
 
 
 def _views(ledger: Ledger) -> list[core.PickView]:
-    return [core.PickView(pick, tuple(ledger.lines(pick)), len(ledger.rulings(pick))) for pick in ledger.picks()]
+    return [
+        core.PickView(pick, order, tuple(ledger.lines(pick)), len(ledger.rulings(pick)))
+        for order, pick in enumerate(ledger.pick_order())
+    ]
 
 
 @dataclass

@@ -290,6 +290,19 @@ class Ledger:
     def picks(self) -> list[str]:
         return sorted(self._names(core.PICKS))
 
+    def pick_order(self) -> list[str]:
+        """The picks in the order of the ledger commits that started them, oldest first.
+
+        Picks started in one commit are listed by path within it; a pick started alone, as
+        a line of work allows, is never tied.
+        """
+        listing = self._git(
+            "log", "--reverse", "--diff-filter=A", "--name-only", "--format=", "-z", "HEAD", "--",
+            f"{core.PICKS}/*/{core.ITEM_FILE}",
+        )
+        present = set(self.picks())
+        return [pick for pick in core.started_order(listing) if pick in present]
+
     def _document(self, pick: str, name: str) -> dict | None:
         check_form("pick", pick)
         return _ok(core.parse_document(pick, name, self._show(core.pick_path(pick, name))))

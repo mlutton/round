@@ -12,6 +12,11 @@ from pathlib import Path
 from treadle.shell.inflight import InFlightRefused, LineHeld, LineOpen, begin_pick, line_report, try_lock
 from treadle.shell.ledger import Ledger, Settings
 
+
+def git(folder, *args):
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    return subprocess.run(["git", *args], cwd=folder, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "repo:someone/project"
 LINE = "repo:someone/project#12"
@@ -171,14 +176,43 @@ class HeldTests(Base):
         with self.assertRaises(LineHeld):
             self.begin("second")
 
-    def test_a_held_line_leaves_a_dead_pick_unmarked_until_a_pick_goes_ahead(self):
-        # Refusing writes nothing: not even the abandoned line of a dead pick.
+    def test_a_held_line_leaves_a_dead_pick_on_it_unmarked(self):
+        # Refusing writes nothing: not even the abandoned line of a dead pick on the held line itself.
         with self.begin("a"):
             self.end("a", "ejected")
-        self.begin("dead", line=OTHER).release()
+        with self.ledger.write("a dead pick, put on the held line directly") as tx:
+            tx.start_pick(
+                "dead", item_id="item-1", repository=REPO, ticket=LINE, line=LINE,
+                item={"ask": "x"}, state={"state": "started", "started_at": "t", "pid": 1},
+            )
+        self.assertEqual(line_report(self.ledger, self.state, LINE), ("held", ("dead",)))
+        before = int(git(self.ledger.path, "rev-list", "--count", "HEAD"))
         with self.assertRaises(LineHeld):
             self.begin("b")
         self.assertEqual(self.ledger.picks(), ["a", "dead"])
+        self.assertEqual([x["state"] for x in self.ledger.lines("dead")], ["started"])
+        self.assertEqual(int(git(self.ledger.path, "rev-list", "--count", "HEAD")), before)
+
+    def test_in_one_second_an_ejection_is_not_forgotten_whatever_the_ids(self):
+        fixed = lambda: "2026-12-03T10:00:00Z"
+        with self.begin("bb", clock=fixed):
+            self.end("bb", "pass")
+        with self.begin("aa", clock=fixed):
+            self.end("aa", "ejected")
+        self.assertEqual(self.ledger.pick_order(), ["bb", "aa"])
+        self.assertEqual(line_report(self.ledger, self.state, LINE), ("held", ()))
+        with self.assertRaises(LineHeld):
+            self.begin("cc", clock=fixed)
+
+    def test_in_one_second_fix_counts_follow_the_ledger_order(self):
+        fixed = lambda: "2026-12-03T10:00:00Z"
+        for name, ending in (("zz", "fix"), ("mm", "pass"), ("aa", "fix")):
+            with self.begin(name, clock=fixed):
+                self.end(name, ending)
+        self.assertEqual(line_report(self.ledger, self.state, LINE)[0], "free")
+        with self.begin("bb", clock=fixed):
+            self.end("bb", "fix")
+        self.assertEqual(line_report(self.ledger, self.state, LINE)[0], "held")
 
     def test_the_second_fix_in_a_row_holds_the_line(self):
         for name in ("one", "two"):
@@ -216,6 +250,52 @@ class LockTests(Base):
         with self.assertRaises(InFlightRefused):
             try_lock(self.state, LINE)
         self.assertEqual(list((self.root / "elsewhere").iterdir()), [])
+
+    def test_a_lock_file_removed_between_open_and_lock_is_not_a_lock(self):
+        path = self.state / "locks" / "repo%3Asomeone%2Fproject%2312.lock"
+        calls = []
+
+        def remove_once():
+            calls.append(1)
+            if len(calls) == 1:
+                path.unlink()
+
+        fd = try_lock(self.state, LINE, _after_open=remove_once)
+        self.assertEqual(len(calls), 2)  # tried again
+        held, found = os.fstat(fd), os.stat(path)
+        self.assertEqual((held.st_dev, held.st_ino), (found.st_dev, found.st_ino))
+        self.assertIsNone(try_lock(self.state, LINE))  # the lock really is held on the file at the path
+        os.close(fd)
+
+    def test_a_lock_file_replaced_between_open_and_lock_is_not_a_lock(self):
+        path = self.state / "locks" / "repo%3Asomeone%2Fproject%2312.lock"
+        calls = []
+
+        def replace_once():
+            calls.append(1)
+            if len(calls) == 1:
+                path.unlink()
+                path.write_text("a stale file")
+
+        fd = try_lock(self.state, LINE, _after_open=replace_once)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(os.fstat(fd).st_ino, os.stat(path).st_ino)
+        os.close(fd)
+
+    def test_a_lock_file_that_keeps_changing_is_refused(self):
+        path = self.state / "locks" / "repo%3Asomeone%2Fproject%2312.lock"
+        calls = []
+
+        def always():
+            calls.append(1)
+            path.unlink(missing_ok=True)
+
+        with self.assertRaises(InFlightRefused):
+            try_lock(self.state, LINE, _after_open=always)
+        self.assertEqual(len(calls), 3)
+        fd = try_lock(self.state, LINE)  # nothing was left held
+        self.assertIsNotNone(fd)
+        os.close(fd)
 
     def test_a_failed_ledger_write_gives_the_lock_back(self):
         with self.assertRaises(Exception):
