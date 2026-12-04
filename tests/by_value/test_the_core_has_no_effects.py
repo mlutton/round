@@ -49,7 +49,10 @@ PACKAGES = ("treadle", CORE_PACKAGE)  # `from <these> import name` imports the m
 
 # Built-ins that reach the world, or reach it by import. A core module may not mention them at all.
 FORBIDDEN_NAMES = frozenset(
-    {"open", "print", "input", "exec", "eval", "compile", "__import__", "breakpoint", "builtins", "__builtins__"}
+    {
+        "open", "print", "input", "exec", "eval", "compile", "__import__", "breakpoint", "builtins", "__builtins__",
+        "getattr", "setattr", "delattr", "globals", "locals", "vars", "exit", "quit", "help",
+    }
 )
 
 
@@ -71,11 +74,24 @@ def _imported(node: ast.AST, module: str, is_package: bool) -> list[str]:
     if node.level:
         # A relative import: level 1 is the package the module sits in; each more goes one up.
         here = module.split(".")
-        package = here[: len(here) - node.level + (1 if is_package else 0)]
+        keep = len(here) - node.level + (1 if is_package else 0)
+        if keep < 1:
+            raise ValueError(f"{module} imports above the package")
+        package = here[:keep]
         base = ".".join(package + ([node.module] if node.module else []))
     if base in PACKAGES:
         return [f"{base}.{alias.name}" for alias in node.names]
     return [base]
+
+
+def _dotted(node: ast.Attribute) -> str:
+    """`a.b.c` for an attribute chain written on a plain name; empty when it starts on anything else."""
+    parts = [node.attr]
+    value = node.value
+    while isinstance(value, ast.Attribute):
+        parts.append(value.attr)
+        value = value.value
+    return ".".join([value.id, *reversed(parts)]) if isinstance(value, ast.Name) else ""
 
 
 def check_source(source: str, module: str, is_package: bool = False) -> list[str]:
@@ -92,6 +108,10 @@ def check_source(source: str, module: str, is_package: bool = False) -> list[str
                     problems.append(f"line {node.lineno}: imports {target}, which is not on the allow-list")
         elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
             problems.append(f"line {node.lineno}: mentions {node.id}")
+        elif isinstance(node, ast.arg) and node.arg in FORBIDDEN_NAMES:
+            problems.append(f"line {node.lineno}: mentions {node.arg}")
+        elif isinstance(node, ast.Attribute) and _dotted(node) == SHELL_PACKAGE:
+            problems.append(f"line {node.lineno}: reaches {SHELL_PACKAGE}; the core never reaches the shell")
     return problems
 
 
@@ -167,6 +187,13 @@ class TheCheckFails(unittest.TestCase):
             "exec('1')",
             "eval('1')",
             "__import__('os')",
+            "compile('1', 'x', 'eval')",
+            "breakpoint()",
+            "builtins",
+            "__builtins__",
+            "getattr(json, 'x')",
+            "globals()",
+            "def f(print): pass",
         ):
             with self.subTest(source=source):
                 found = self.problems(source + "\n")
@@ -174,6 +201,18 @@ class TheCheckFails(unittest.TestCase):
 
     def test_a_method_that_shares_a_forbidden_name_is_not_the_builtin(self):
         self.assertEqual(self.problems("import re\nre.compile('a')\nx.open\n"), [])
+
+    def test_reaching_the_shell_by_attribute_fails(self):
+        found = self.problems("import treadle.core\ntreadle.shell.ledger.Ledger\n")
+        self.assertEqual(len(found), 1)
+        self.assertIn("never reaches the shell", found[0])
+
+    def test_a_non_core_treadle_module_fails(self):
+        self.assertEqual(len(self.problems("from treadle import schema\nimport treadle.place\n")), 2)
+
+    def test_an_import_above_the_package_is_an_error(self):
+        with self.assertRaises(ValueError):
+            check_source("from ... import x\n", "treadle.core.m")
 
     def test_a_problem_names_its_line(self):
         self.assertTrue(self.problems("import json\nimport os\n")[0].startswith("line 2:"))
