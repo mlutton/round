@@ -144,6 +144,14 @@ What it costs:
   wording, so the code that reads them and the sentence that asks for them sit in
   `shuttle_link.py` with the rest of what depends on Shuttle's statement shape.
 
+What the reading does not do, from `shuttle_link.judged`: only the first line of `summary` is
+compared, with an exact full match against `VERDICT: pass` or `VERDICT: fix`. Nothing else in
+the statement is read for the verdict. So a statement whose first line is `VERDICT: pass` still
+reads as pass when `not_done_as_asked` has items, when the judge's `claim` is `blocked` or
+`not_done`, or when a later line says `VERDICT: fix`. The judge's `claim` is never read. The
+reasons are read only to fill `reasons`. The spec has to decide whether such contradictions
+should refuse the verdict (read as `none`, ending `no_verdict`) or be kept as they are, as now.
+
 ## What it showed
 
 - A whole pick runs on Shuttle as it is, with the command driver, with no change to Shuttle
@@ -292,6 +300,23 @@ Against `treadle/data/outcome.json` (version 0). The prototype's shape is
   instruction carries the tail of each check's output), `reference_hashes` (written even when
   the run could not start), the closing commit under a reference, the statement kept with a
   hash, and the refusal reasons.
+
+- **Things the prototype had to supply that no field of the item gives.**
+  - `reach.visible`: a role run's program lives outside the place, so the stand-in folder is
+    listed in `reach.visible` for role runs (`pick.py`, `visible=(STAND_IN,)`). The prototype
+    never ran a role without it, so what Shuttle does then is not shown. A command step that
+    runs a program of its own would need the same, and the item has nowhere to say it.
+  - `thread` and `round`: the item's `request` and `sequence` are sent as Shuttle's `thread`
+    and `round`. That is a choice; the item shape does not say they are for that.
+  - Bytecode: the sample stays clean only because every Python command it runs carries `-B`
+    (and the stand-in scripts set `dont_write_bytecode`). A command step run without it would
+    write bytecode files into a place whose changes are kept; this was not tried.
+  - The cap on the Shuttle call: `RUN_TIMEOUT_SECONDS`, 180 s, is fixed in `shuttle_link.py`,
+    not in the item or the routing file, whatever a step's own limit is. A timeout stops only
+    the Shuttle process Treadle started (`subprocess.run`'s own kill); what Shuttle's scopes
+    do after that is not shown.
+  - The item's `outside` list is only text in the instruction. Nothing checks that the work
+    kept outside it (a changed test file, say); the checks the item lists are all there is.
 
 ### The routing file's shape
 
