@@ -62,12 +62,17 @@ def _kind(path: Path) -> str:
     return "folder" if path.is_dir() else "other"
 
 
+def _real(path: Path) -> Path:
+    """A path made absolute once at entry: git runs in other folders, so a relative path would mislead it."""
+    return Path(os.path.realpath(path))
+
+
 def _folder(state: Path, name: str) -> Path:
     """The state folder's own `clones` or `places` folder, made if missing, and never a link."""
     path = state / name
     kind = _kind(path)
     if kind == "missing":
-        path.mkdir()
+        path.mkdir(exist_ok=True)  # another process may have made it first
     elif kind != "folder":
         raise PlaceError(core._refuse(core.UNSAFE, "not_a_folder", f"{path} must be a real folder, not a {kind}"))
     return path
@@ -79,14 +84,15 @@ def _folder(state: Path, name: str) -> Path:
 def ensure_clone(state: Path, repository: str) -> Path:
     """The bare working clone for a repository form, made empty if it is new."""
     relative = _ok(core.clone_folder(repository))
+    state = _real(state)
     path = state
     for part in relative.split("/")[:-1]:
         path = _folder(path, part)
     clone = path / relative.rsplit("/", 1)[1]
     kind = _kind(clone)
     if kind == "missing":
-        clone.mkdir()
-        _git(clone, *core.init_clone_args())
+        clone.mkdir(exist_ok=True)
+        _git(clone, *core.init_clone_args())  # safe to repeat if another process got here too
     elif kind != "folder":
         raise PlaceError(core._refuse(core.UNSAFE, "not_a_folder", f"{clone} must be a real folder, not a {kind}"))
     return clone
@@ -107,9 +113,9 @@ def snapshot_fixture(clone: Path, fixture: Path) -> str:
     The same files always give the same commit. The commit is kept under a reference named by
     its own id. The fixture is read in place, never changed.
     """
-    index = clone / "treadle-index"
-    if os.path.lexists(index):
-        os.remove(index)
+    fixture = _real(fixture)
+    scratch = Path(tempfile.mkdtemp(prefix="index-", dir=clone))  # its own name: runs do not share an index
+    index = scratch / "index"
     env = {
         **core.FIXTURE_ENVIRONMENT,
         "GIT_INDEX_FILE": str(index),
@@ -122,6 +128,7 @@ def snapshot_fixture(clone: Path, fixture: Path) -> str:
     finally:
         if os.path.lexists(index):
             os.remove(index)
+        os.rmdir(scratch)
     _git(clone, "update-ref", _ok(core.start_reference(commit)), commit)
     return commit
 
@@ -134,6 +141,7 @@ def make_place(state: Path, clone: Path, place_id: str, commit: str) -> Path:
 
     The place shows no reference, and no commit that is not an ancestor of this one.
     """
+    state, clone = _real(state), _real(clone)
     places = _folder(state, core.PLACES)
     _ok(core.check_place_id(place_id))
     folder = places / place_id
@@ -145,7 +153,10 @@ def make_place(state: Path, clone: Path, place_id: str, commit: str) -> Path:
         _git(folder, *core.checkout_args(commit))
         _ok(core.check_head(_git(folder, "rev-parse", "HEAD"), commit))
     except BaseException:
-        remove_place(state, place_id)
+        try:
+            remove_place(state, place_id)
+        except (PlaceError, OSError):
+            pass  # the first failure is the one to report
         raise
     return folder
 
@@ -157,6 +168,7 @@ def first_place(state: Path, place_id: str, place: Mapping, items: Path, outcome
     commit is fetched into its clone from `remote` (the repository's own remote when not given)
     if the clone does not hold it. An earlier outcome's closing commit must already be in the clone.
     """
+    state, items = _real(state), _real(items)
     source = _ok(core.source_of(place, outcome_repository))
     clone = ensure_clone(state, source.repository)
     if source.fixture is not None:
@@ -181,6 +193,7 @@ def keep_closing(state: Path, repository: str, place_id: str, run_id: str, closi
     reference is then read back and must lead to that commit; if not, nothing goes on. Returns the
     reference's name.
     """
+    state = _real(state)
     clone = ensure_clone(state, repository)
     _ok(core.check_place_id(place_id))
     place = _folder(state, core.PLACES) / place_id
@@ -193,6 +206,7 @@ def keep_closing(state: Path, repository: str, place_id: str, run_id: str, closi
 
 def next_place(state: Path, repository: str, place_id: str, closing: str) -> Path:
     """The place for the next run: init and a fetch of the closing commit, from the clone."""
+    state = _real(state)
     clone = ensure_clone(state, repository)
     if not has_commit(clone, closing):
         raise PlaceError(core._refuse(core.MISMATCH, "closing_commit_missing", f"the clone does not hold {closing}"))
@@ -204,7 +218,7 @@ def next_place(state: Path, repository: str, place_id: str, closing: str) -> Pat
 
 def remove_place(state: Path, place_id: str) -> None:
     """Remove one place. It stays inside `places/`, and a link is unlinked, never followed."""
-    places = _folder(state, core.PLACES)
+    places = _folder(_real(state), core.PLACES)
     places_real = os.path.realpath(places)
     entry = Path(places_real) / str(place_id)
     plan = _ok(core.plan_removal(places_real, place_id, os.path.realpath(entry.parent), _kind(entry)))
@@ -223,7 +237,7 @@ def sweep(state: Path, keep: Collection[str] = ()) -> core.Sweep:
 
     The caller names what is alive. Returns the core's plan: what was removed and what was left.
     """
-    places = _folder(state, core.PLACES)
+    places = _folder(_real(state), core.PLACES)
     places_real = os.path.realpath(places)
     root = Path(places_real)
     entries = [(entry.name, _kind(entry)) for entry in root.iterdir()]

@@ -166,6 +166,42 @@ class NextPlaceTests(Base):
         self.assertFalse((self.state / "places" / "p2").exists())
 
 
+class ReadBackGuardTests(Base):
+    def test_the_read_back_refuses_a_reference_that_leads_elsewhere(self):
+        from unittest import mock
+
+        folder, _ = self.first()
+        closing = close(folder, "out.txt", "changed\n")
+        real = place._git
+
+        def lying(cwd, *args, **kwargs):
+            out = real(cwd, *args, **kwargs)
+            return "e" * 40 if args[0] == "rev-parse" else out
+
+        with mock.patch.object(place, "_git", lying):
+            with self.assertRaises(place.PlaceError) as caught:
+                place.keep_closing(self.state, "fixture:fx", "p1", "run-1", closing)
+        self.assertEqual(caught.exception.refusal.code, "head_is_not_closing_commit")
+
+
+class RelativePathTests(Base):
+    def test_a_relative_state_and_items_folder_work(self):
+        here = os.getcwd()
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, here)
+        folder, commit = place.first_place(Path("state"), "r1", {"fixture": "fx"}, Path("items"))
+        close(folder, "out.txt", "x\n")
+        closing = git(folder, "rev-parse", "HEAD") if False else commit
+        place.keep_closing(Path("state"), "fixture:fx", "r1", "run-1", closing)
+        again = place.next_place(Path("state"), "fixture:fx", "r2", closing)
+        self.assertEqual(git(again, "rev-parse", "HEAD"), closing)
+
+    def test_the_fixture_clone_keeps_no_scratch_index(self):
+        self.first()
+        clone = self.state / "clones" / "fixture" / "fx.git"
+        self.assertEqual([n for n in os.listdir(clone) if n.startswith("index") or n == "treadle-index"], [])
+
+
 class RemovalTests(Base):
     def test_the_finished_place_is_deleted(self):
         folder, _ = self.first()
