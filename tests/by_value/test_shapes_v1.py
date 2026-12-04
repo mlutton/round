@@ -18,7 +18,7 @@ OUTCOME = json.loads((ROOT / "tests" / "data" / "outcome-1-minimal.json").read_t
 
 H64 = "a" * 64
 H40 = "b" * 40
-OUTCOME_REF = {"path": "../parent/outcome.json", "sha256": H64, "closing_commit": H40}
+OUTCOME_REF = {"path": "parent/outcome.json", "sha256": H64, "closing_commit": H40}
 REPO_PLACE = {"name": "repo:example/widgets", "commit": H40}
 
 
@@ -28,6 +28,14 @@ def put(document, path, value):
     for key in path[:-1]:
         node = node[key]
     node[path[-1]] = value
+    return out
+
+
+def named(path):
+    """The name the parser gives the field at a path: steps[0].role."""
+    out = ""
+    for key in path:
+        out += f"[{key}]" if isinstance(key, int) else (f".{key}" if out else key)
     return out
 
 
@@ -165,7 +173,8 @@ class ItemRejected(unittest.TestCase):
         ]
         for label, path, value in table:
             with self.subTest(label=label):
-                self.assertNotEqual(item_problems(put(ITEM, path, value)), [])
+                found = item_problems(put(ITEM, path, value))
+                self.assertTrue(found and all(line.startswith(named(path)) or named(path) in line for line in found[:1]), found)
 
     def test_unknown_fields_are_refused(self):
         table = [
@@ -195,7 +204,8 @@ class ItemRejected(unittest.TestCase):
         ]
         for label, path, value in table:
             with self.subTest(label=label):
-                self.assertNotEqual(item_problems(put(ITEM, path, value)), [])
+                found = item_problems(put(ITEM, path, value))
+                self.assertTrue(found and all(line.startswith(named(path)) or named(path) in line for line in found[:1]), found)
 
     def test_time_limits_are_required_for_facts_and_checks(self):
         for path in (["starting_facts", 0, "time_limit_seconds"], ["checks", 0, "time_limit_seconds"]):
@@ -224,6 +234,78 @@ class ItemRejected(unittest.TestCase):
 
         walk(shape["fields"])
         self.assertEqual(words & banned, set())
+
+
+BAD_PATHS = ["../x", "a/../b", "a//b", ".", "a/.", "/abs", "a/", "", "my dir", "a/b/c/d/e/f/g/h/i/j/k"]
+
+
+class RelativePaths(unittest.TestCase):
+    def test_item_paths_refuse_what_the_ledger_form_refuses(self):
+        places = {
+            "place.fixture": lambda v: put(ITEM, ["place"], place(fixture=v)),
+            "place.support": lambda v: put(ITEM, ["place", "support"], v),
+            "may_see[0]": lambda v: put(ITEM, ["may_see"], [v]),
+            "place.outcome.path": lambda v: put(ITEM, ["place"], place(outcome={**OUTCOME_REF, "path": v})),
+        }
+        for where, make in places.items():
+            for bad in BAD_PATHS:
+                with self.subTest(where=where, path=bad):
+                    found = item_problems(make(bad))
+                    self.assertEqual(len(found), 1, found)
+                    self.assertTrue(found[0].startswith(where + " must be"), found)
+            for good in ("a", "a/b.c", ".hidden/x_y-z"):
+                with self.subTest(where=where, path=good):
+                    self.assertEqual(item_problems(make(good)), [])
+
+    def test_outcome_file_paths(self):
+        for where in ("runs[0].observed.record.path", "runs[0].observed.standard_output.path"):
+            for bad in BAD_PATHS:
+                with self.subTest(where=where, path=bad):
+                    path = ["runs", 0, "observed", where.split(".")[2], "path"]
+                    document = put(full_outcome(), path[:-1], {"path": "x", "sha256": H64})
+                    found = outcome_problems(put(document, path, bad))
+                    self.assertEqual(len(found), 1, found)
+                    self.assertTrue(found[0].startswith(where + " must be"), found)
+
+
+class RequestIds(unittest.TestCase):
+    PATHS = {
+        "runs[0].request_id": ["runs", 0, "request_id"],
+        "checks[0].request_id": ["checks", 0, "request_id"],
+        "judge.request_id": ["judge", "request_id"],
+        "stopped_at": ["stopped_at"],
+    }
+
+    def test_the_form_the_shuttle_module_checks(self):
+        for where, path in self.PATHS.items():
+            for bad in ("../../x", "a/b", "", " a", "-a", ".a", "a b"):
+                with self.subTest(where=where, request_id=bad):
+                    found = outcome_problems(put(full_outcome(), path, bad))
+                    self.assertEqual(len(found), 1, found)
+                    self.assertTrue(found[0].startswith(where + " must be"), found)
+            for good in ("req-2", "A1._-b", "x"):
+                with self.subTest(where=where, request_id=good):
+                    self.assertEqual(outcome_problems(put(full_outcome(), path, good)), [])
+
+
+class Numbers(unittest.TestCase):
+    def test_an_overflowing_literal_is_refused_when_read(self):
+        text = SAMPLE.read_text().replace('"time_limit_seconds": 30', '"time_limit_seconds": 1e999', 1)
+        self.assertIn("1e999", text)
+        value, problem = schema.load_document(text.encode())
+        self.assertIsNone(value)
+        self.assertIn("too large", problem)
+        value, problem = schema.load_document(b'{"a": -1e999}')
+        self.assertIsNotNone(problem)
+        self.assertEqual(schema.load_document(b'{"a": 1.5e300}'), ({"a": 1.5e300}, None))
+
+    def test_validate_refuses_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "item.json"
+            path.write_text(SAMPLE.read_text().replace('"time_limit_seconds": 30', '"time_limit_seconds": 1e999', 1))
+            done = subprocess.run([sys.executable, "-m", "treadle", "validate", "item", str(path)], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("too large", done.stderr)
 
 
 class OutcomeShape(unittest.TestCase):
@@ -260,7 +342,8 @@ class OutcomeShape(unittest.TestCase):
         ]
         for label, path, value in table:
             with self.subTest(label=label):
-                self.assertNotEqual(outcome_problems(put(full_outcome(), path, value)), [])
+                found = outcome_problems(put(full_outcome(), path, value))
+                self.assertTrue(found and found[0].startswith(named(path)), found)
 
     def test_ejected_needs_its_reason(self):
         found = outcome_problems(put(OUTCOME, ["ending"], "ejected"))
@@ -310,6 +393,22 @@ class WhichShape(unittest.TestCase):
     def test_unknown_kind(self):
         with self.assertRaises(ValueError):
             shapes.shape_name("ledger", {})
+
+    def test_the_two_tables_agree_and_each_shape_keeps_its_schema_const(self):
+        for kind, versions in shapes.VERSIONS.items():
+            self.assertEqual(shapes.LATEST[kind], max(versions))
+            for version in versions:
+                name = f"{kind}/{version}"
+                with self.subTest(name=name):
+                    self.assertIn(name, schema.SHAPE_FILES)
+                    shape = schema.load_schema(name)
+                    self.assertEqual(shape["schema_version"], version)
+                    first = shape["fields"][0]
+                    self.assertEqual((first["name"], first["kind"], first["value"]), ("schema", "const", name))
+        self.assertEqual(set(shapes.KINDS), set(shapes.VERSIONS))
+        self.assertEqual(schema.SHAPE_FILES["item"], schema.SHAPE_FILES["item/0"])
+        self.assertEqual(schema.SHAPE_FILES["outcome"], schema.SHAPE_FILES["outcome/0"])
+        self.assertEqual(set(schema.SHAPE_FILES), {n for k, v in shapes.VERSIONS.items() for x in v for n in (f"{k}/{x}",)} | set(shapes.KINDS))
 
     def test_old_shapes_still_load_and_unknown_do_not(self):
         self.assertEqual(schema.load_schema("item")["schema_version"], 0)

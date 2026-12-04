@@ -22,9 +22,9 @@
     },
     "relative_path": {
       "kind": "pattern",
-      "pattern": "[^/\\n][^\\n]*",
-      "expects": "a relative path (text that does not start with a slash)",
-      "about": "A path resolved against the folder that holds the item file."
+      "pattern": "(?!\\.\\.?(?:/|$))[A-Za-z0-9._-]{1,100}(?:/(?!\\.\\.?(?:/|$))[A-Za-z0-9._-]{1,100}){0,9}",
+      "expects": "a relative path of 1 to 10 segments of letters, digits, . _ and -, with no . or .. segment, no empty segment and no leading slash",
+      "about": "A path resolved against the folder that holds the item file; the same segments the ledger's fixture form takes, so a fixture's derived repository name is always valid."
     },
     "ticket": {
       "kind": "pattern",
@@ -167,7 +167,7 @@
               "name": "path",
               "kind": "ref",
               "ref": "relative_path",
-              "about": "The earlier outcome file, from the folder that holds this item."
+              "about": "The earlier outcome file, relative to the folder that holds the picks."
             },
             {
               "name": "sha256",

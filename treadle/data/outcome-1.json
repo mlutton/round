@@ -32,7 +32,8 @@
       "fields": [
         {
           "name": "path",
-          "kind": "text",
+          "kind": "ref",
+          "ref": "relative_path",
           "about": "Where the file is, from the output folder."
         },
         {
@@ -49,6 +50,18 @@
         "kind": "text"
       },
       "about": "A list of text."
+    },
+    "relative_path": {
+      "kind": "pattern",
+      "pattern": "(?!\\.\\.?(?:/|$))[A-Za-z0-9._-]{1,100}(?:/(?!\\.\\.?(?:/|$))[A-Za-z0-9._-]{1,100}){0,9}",
+      "expects": "a relative path of 1 to 10 segments of letters, digits, . _ and -, with no . or .. segment, no empty segment and no leading slash",
+      "about": "A path relative to the output folder."
+    },
+    "request_id": {
+      "kind": "pattern",
+      "pattern": "[A-Za-z0-9][A-Za-z0-9._-]*",
+      "expects": "a request id: letters and digits, then letters, digits, . _ and -",
+      "about": "Shuttle's request id, in the plain form its module checks."
     }
   },
   "fields": [
@@ -100,9 +113,10 @@
     },
     {
       "name": "stopped_at",
-      "kind": "text",
+      "kind": "ref",
       "nullable": true,
-      "about": "The request id of the run that ended the pick early, or null."
+      "about": "The request id of the run that ended the pick early, or null.",
+      "ref": "request_id"
     },
     {
       "name": "attempt",
@@ -187,8 +201,9 @@
           },
           {
             "name": "request_id",
-            "kind": "text",
-            "about": "Shuttle's request id."
+            "kind": "ref",
+            "about": "Shuttle's request id.",
+            "ref": "request_id"
           },
           {
             "name": "sent",
@@ -458,8 +473,9 @@
           },
           {
             "name": "request_id",
-            "kind": "text",
-            "about": "Its run."
+            "kind": "ref",
+            "about": "Its run.",
+            "ref": "request_id"
           },
           {
             "name": "exit_code",
@@ -483,8 +499,9 @@
       "fields": [
         {
           "name": "request_id",
-          "kind": "text",
-          "about": "The judge's run."
+          "kind": "ref",
+          "about": "The judge's run.",
+          "ref": "request_id"
         },
         {
           "name": "verdict",
