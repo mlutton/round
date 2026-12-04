@@ -152,8 +152,10 @@ def _judge_imports(
                     if alias.asname:
                         from_core.add(alias.asname)
                     continue
-                if alias.name in ALLOWED_NAMES and (alias.asname or "." not in alias.name):
-                    bound[alias.asname or alias.name] = alias.name
+                if alias.name in ALLOWED_NAMES and alias.asname:
+                    problems.append(f"line {node.lineno}: imports {alias.name} as {alias.asname}; a module keeps its own name")
+                elif alias.name in ALLOWED_NAMES and "." not in alias.name:
+                    bound[alias.name] = alias.name
                 elif alias.name == ROOT_PACKAGE or alias.name.startswith(ROOT_PACKAGE + "."):
                     problems.append(f"line {node.lineno}: imports {alias.name}, which is outside {CORE_PACKAGE}")
                 else:
@@ -280,7 +282,7 @@ class TheCheckFails(unittest.TestCase):
 
     def test_a_clean_module_passes(self):
         source = (
-            "import json\nimport re\nimport hashlib\nimport typing\nimport dataclasses as dc\n"
+            "import json\nimport re\nimport hashlib\nimport typing\nimport dataclasses\n"
             "from collections.abc import Mapping, Sequence\n"
             "from dataclasses import dataclass, field\nfrom typing import Any\n"
             "from treadle.core import shapes\nfrom treadle.core.ledger import x\nimport treadle.core.schema\n"
@@ -289,7 +291,7 @@ class TheCheckFails(unittest.TestCase):
             "    def __post_init__(self): pass\n"
             "def _helper(a): return a\n"
             "def f(a, e: typing.Any): return (re.compile(a).pattern, json.dumps(a), hashlib.sha256(b'').hexdigest(),"
-            " type(e).__name__, _helper(a), treadle.core.schema.judge, dc.field(), json.JSONDecodeError)\n"
+            " type(e).__name__, _helper(a), treadle.core.schema.judge, dataclasses.field(), json.JSONDecodeError)\n"
         )
         self.assertEqual(self.problems(source), [])
 
@@ -430,6 +432,28 @@ class TheCheckFails(unittest.TestCase):
         ):
             with self.subTest(source=source):
                 self.fails(source, "refused")
+
+    def test_every_frame_attribute_is_refused_by_itself(self):
+        for attr in sorted(FRAME_ATTRIBUTES):
+            with self.subTest(attr=attr):
+                self.fails(f"def f(x): return x.{attr}", "refused")
+
+    def test_a_standard_library_module_keeps_its_own_name(self):
+        for source in (
+            "import json as j\ndef f(): return j.dumps",
+            "import json as j\ndef f(): return j.codecs",
+            "import re as open",
+            "import json as print\nprint.dumps(1)",
+        ):
+            with self.subTest(source=source):
+                self.fails(source)
+        for source in (
+            "from treadle.core.a import j\ndef f(p): return j.codecs.open(p)",
+            "from treadle.core import a\ndef f(p): return a.j.codecs.open(p)",
+        ):
+            with self.subTest(source=source):
+                # `j` is a module alias in another core module; the alias itself is refused where it is made
+                self.assertEqual(check_source("import json as j\n", "treadle.core.a")[0][:7], "line 1:")
 
     def test_a_class_pattern_keyword_is_an_attribute_read(self):
         for source in (
