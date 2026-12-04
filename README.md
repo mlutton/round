@@ -41,7 +41,11 @@ The destination folder must not exist. The example items and fixtures are in
 
 ## The ledger
 
-`treadle/ledger.py` is the one way Treadle writes or reads its record of picks.
+`treadle/shell/ledger.py` is the one way Treadle writes or reads its record of picks.
+Every decision it makes (forms, size caps, refused locations, what a write may hold,
+the text of each entry, what a restore may touch) is a plain function on values in
+`treadle/core/ledger.py`, which touches no disk, git, lock or environment; the shell
+resolves paths, takes the lock, carries out the plan, commits and raises.
 It is a private git repository named by the `TREADLE_LEDGER` setting, with a
 state folder named by `TREADLE_STATE`; Treadle refuses to go on without both,
 and refuses either one inside the repository worked on, inside Treadle's

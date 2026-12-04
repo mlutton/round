@@ -7,8 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from treadle import ledger as ledger_module
-from treadle.ledger import (
+from treadle.shell.ledger import (
     FormRefused,
     Ledger,
     LedgerDamaged,
@@ -58,51 +57,20 @@ class Base(unittest.TestCase):
 
 
 class SettingsTests(Base):
-    def test_missing_or_blank_settings_are_refused(self):
-        for environ in (
-            {},
-            {"TREADLE_LEDGER": "/x"},
-            {"TREADLE_STATE": "/x"},
-            {"TREADLE_LEDGER": "  ", "TREADLE_STATE": "/x"},
-        ):
-            with self.subTest(environ=environ), self.assertRaises(SettingsRefused):
-                Settings.from_environment(environ)
 
-    def test_settings_read_from_environment(self):
-        settings = Settings.from_environment({"TREADLE_LEDGER": "/a", "TREADLE_STATE": "/b"})
-        self.assertEqual((settings.ledger, settings.state), (Path("/a"), Path("/b")))
 
     def refused(self, ledger, state, worked_on=(), checkout=None):
         with self.assertRaises(SettingsRefused) as caught:
             Ledger.open(Settings(ledger, state), worked_on, checkout or self.checkout)
         return str(caught.exception)
 
-    def test_ledger_inside_worked_on_repository(self):
-        repo = self.root / "worked"
-        (repo / "sub").mkdir(parents=True)
-        self.assertIn("worked-on", self.refused(repo / "sub" / "ledger", self.state, [repo]))
-        self.assertIn("worked-on", self.refused(repo, self.state, [repo]))
 
-    def test_state_inside_worked_on_repository(self):
-        repo = self.root / "worked"
-        (repo / "state").mkdir(parents=True)
-        self.assertIn("worked-on", self.refused(self.root / "l2", repo / "state", [repo]))
 
-    def test_inside_treadle_checkout(self):
-        (self.checkout / "state").mkdir()
-        self.assertIn("checkout", self.refused(self.checkout / "ledger", self.state))
-        self.assertIn("checkout", self.refused(self.root / "l2", self.checkout / "state"))
 
     def test_inside_treadle_checkout_by_default(self):
         with self.assertRaises(SettingsRefused):
             Ledger.open(Settings(ROOT / "ledger-here", self.state))
 
-    def test_ledger_and_state_inside_each_other_or_the_same(self):
-        self.assertIn("inside the state", self.refused(self.state / "ledger", self.state))
-        inner = self.root / "outer" / "state"
-        inner.mkdir(parents=True)
-        self.assertIn("inside the ledger", self.refused(self.root / "outer", inner))
-        self.assertIn("inside", self.refused(self.state, self.state))
 
     def test_a_link_into_a_refused_place_does_not_get_round_it(self):
         repo = self.root / "worked"
@@ -110,87 +78,13 @@ class SettingsTests(Base):
         (self.root / "link").symlink_to(repo)
         self.assertIn("worked-on", self.refused(self.root / "link" / "ledger", self.state, [repo]))
 
-    def test_inside_any_git_working_folder(self):
-        other = self.root / "other"
-        (other / ".git").mkdir(parents=True)
-        self.assertIn("git working folder", self.refused(other / "ledger", self.state))
 
-    def test_relative_missing_and_nonempty_places(self):
-        self.refused(Path("ledger"), self.state)
-        self.refused(self.root / "l2", Path("state"))
-        self.refused(self.root / "l2", self.root / "no-such-state")
-        self.refused(self.root / "no-such" / "l2", self.state)
-        full = self.root / "full"
-        full.mkdir()
-        (full / "file").write_text("x")
-        self.refused(full, self.state)
 
     def test_reopening_a_ledger_is_fine(self):
         again = Ledger.open(self.settings, checkout=self.checkout)
         self.assertEqual(again.picks(), [])
 
 
-class FormTests(Base):
-    def test_each_form_accepts_its_own(self):
-        for kind, good in [
-            ("item", "fix-1"), ("pick", "p-1"), ("repository", REPO),
-            ("repository", "fixture:cabinet/small"), ("ticket", TICKET), ("line", TICKET),
-            ("commit", COMMIT_A),
-        ]:
-            self.assertEqual(ledger_module.check_form(kind, good), good)
-
-    def test_each_form_refuses_others(self):
-        bad = {
-            "item": ["", "A", "x" * 41, "a/b", "a b", 3, None],
-            "pick": ["", "../x", "a/b", "A", "x" * 81, ".git"],
-            "repository": [
-                "someone/project", "repo:someone", "repo:a/b/c", "repo:a/b#1",
-                "fixture:", "fixture:../up", "fixture:a/../b", "fixture:/abs", "fixture:a//b",
-                "repo:a/b\n", "other:a/b",
-            ],
-            "ticket": ["repo:a/b", "repo:a/b#0", "repo:a/b#01", "repo:a/b#x", "a/b#1", "fixture:a#1"],
-            "line": ["repo:a/b", "free", ""],
-            "commit": ["abc", "A" * 40, "g" * 40, "a" * 39, "a" * 41, "a" * 40 + "\n"],
-        }
-        for kind, values in bad.items():
-            for value in values:
-                with self.subTest(kind=kind, value=value), self.assertRaises(FormRefused):
-                    ledger_module.check_form(kind, value)
-
-    def test_a_write_in_a_bad_form_is_refused_and_leaves_no_commit(self):
-        before = self.commits()
-        for overrides in (
-            {"item_id": "Bad Id"},
-            {"repository": "not a repository"},
-            {"ticket": "ticket-1", "line": "ticket-1"},
-            {"line": "repo:someone/project#13"},
-            {"line": "free"},
-            {"state": {"state": "started", "commits": ["nope"]}},
-            {"state": {"seq": 5}},
-            {"item": ["not", "an", "object"]},
-            {"item": {"x": float("nan")}},
-            {"item": {"x": object()}},
-            {"item": {"source": "x" * 20000}},
-            {"state": {"note": "x" * 20000}},
-        ):
-            with self.subTest(overrides=overrides), self.assertRaises(FormRefused):
-                self.start(**overrides)
-        with self.assertRaises(FormRefused):
-            self.start(pick="../escape")
-        with self.assertRaises(FormRefused):
-            with self.ledger.write("x\ny"):
-                pass
-        self.assertEqual(self.commits(), before)
-        self.assertEqual(self.ledger.picks(), [])
-        self.assertEqual(git(self.ledger.path, "status", "--porcelain"), "")
-        self.assertEqual(list((self.ledger.path / "picks").iterdir()), [])
-
-    def test_bad_form_in_a_later_write_is_refused_too(self):
-        self.start()
-        with self.assertRaises(FormRefused):
-            with self.ledger.write("bad") as tx:
-                tx.append_state("pick-1", {"state": "running", "commits": [COMMIT_A, "short"]})
-        self.assertEqual(len(self.ledger.lines("pick-1")), 1)
 
 
 class WriteTests(Base):
@@ -232,39 +126,8 @@ class WriteTests(Base):
             tx.append_state("pick-1", {"state": "b"})
         self.assertEqual([l["seq"] for l in self.ledger.lines("pick-1")], [1, 2, 3])
 
-    def test_documents_are_written_once(self):
-        self.start()
-        with self.ledger.write("outcome") as tx:
-            tx.write_outcome("pick-1", {"ending": "pass"})
-        self.assertEqual(self.ledger.outcome("pick-1"), {"ending": "pass"})
-        before = self.commits()
-        with self.assertRaises(WriteRefused):
-            with self.ledger.write("again") as tx:
-                tx.write_outcome("pick-1", {"ending": "fix"})
-        with self.assertRaises(WriteRefused):
-            self.start()  # the item exists
-        self.assertEqual(self.ledger.outcome("pick-1"), {"ending": "pass"})
-        self.assertEqual(self.ledger.item("pick-1"), {"ask": "do it"})
-        self.assertEqual(self.commits(), before)
 
-    def test_writes_to_a_pick_that_does_not_exist_are_refused(self):
-        for call in (
-            lambda tx: tx.append_state("pick-9", {"state": "x"}),
-            lambda tx: tx.write_outcome("pick-9", {}),
-            lambda tx: tx.write_ruling("pick-9", {}),
-        ):
-            with self.assertRaises(WriteRefused):
-                with self.ledger.write("none") as tx:
-                    call(tx)
-        self.assertEqual(self.ledger.picks(), [])
 
-    def test_rulings_are_numbered_files(self):
-        self.start()
-        for who in ("a", "b"):
-            with self.ledger.write("ruling") as tx:
-                tx.write_ruling("pick-1", {"by": who})
-        self.assertEqual([r["by"] for r in self.ledger.rulings("pick-1")], ["a", "b"])
-        self.assertTrue((self.ledger.path / "picks/pick-1/ruling-2.json").exists())
 
     def test_fix_order_one_write_commits_both_picks(self):
         self.start()
@@ -404,7 +267,7 @@ class LockTests(Base):
         code = (
             "import sys\n"
             "from pathlib import Path\n"
-            "from treadle.ledger import Ledger, Settings\n"
+            "from treadle.shell.ledger import Ledger, Settings\n"
             "led = Ledger.open(Settings(Path(sys.argv[1]), Path(sys.argv[2])), checkout=Path(sys.argv[3]))\n"
             "for n in range(8):\n"
             "    with led.write('w') as tx:\n"
@@ -493,14 +356,6 @@ class FixRoundTests(Base):
         self.assertEqual(git(other, "rev-list", "--count", "HEAD"), "1")
         self.assertEqual(os.listdir(other / ".git"), sorted_git_listing)
 
-    def test_a_repository_with_no_commit_and_other_files_is_refused(self):
-        other = self.root / "fresh"
-        other.mkdir()
-        git(other, "init", "-q")
-        (other / "mine.txt").write_text("x")
-        with self.assertRaises(SettingsRefused):
-            Ledger.open(Settings(other, self.state), checkout=self.checkout)
-        self.assertEqual((other / "mine.txt").read_text(), "x")
 
     def test_a_link_at_lines_is_refused_and_not_written_through(self):
         self.start()
@@ -515,7 +370,7 @@ class FixRoundTests(Base):
 
     def test_first_opens_at_once_all_succeed(self):
         code = (
-            "import sys\nfrom pathlib import Path\nfrom treadle.ledger import Ledger, Settings\n"
+            "import sys\nfrom pathlib import Path\nfrom treadle.shell.ledger import Ledger, Settings\n"
             "Ledger.open(Settings(Path(sys.argv[1]), Path(sys.argv[2])), checkout=Path(sys.argv[3]))\n"
         )
         fresh = self.root / "fresh-ledger"
@@ -588,26 +443,34 @@ class LookupTests(Base):
         with self.assertRaises(FormRefused):
             self.ledger.pick_for_commit("abc")
 
-    def test_a_commit_named_only_in_a_document_is_not_produced_by_it(self):
-        self.start(item={"starts_from": COMMIT_A})
-        self.assertIsNone(self.ledger.pick_for_commit(COMMIT_A))
-
-    def test_one_commit_claimed_twice_is_damage(self):
-        for pick in ("pick-1", "pick-2"):
-            self.start(pick)
-            with self.ledger.write("ended") as tx:
-                tx.append_state(pick, {"state": "ended", "commits": [COMMIT_A]})
-        with self.assertRaises(LedgerDamaged):
-            self.ledger.pick_for_commit(COMMIT_A)
 
 
-class SeamTests(unittest.TestCase):
+
+class SeamTests(Base):
+    def test_a_refused_write_makes_no_commit_and_leaves_no_file(self):
+        before = self.commits()
+        for call in (
+            lambda: self.start(item_id="Bad Id"),
+            lambda: self.start(state={"seq": 5}),
+            lambda: self.start(item={"x": "y" * 20000}),
+            lambda: self.start(pick="../escape"),
+        ):
+            with self.assertRaises(FormRefused):
+                call()
+        with self.assertRaises(FormRefused):
+            with self.ledger.write("two\nlines"):
+                pass
+        self.assertEqual(self.commits(), before)
+        self.assertEqual(self.ledger.picks(), [])
+        self.assertEqual(git(self.ledger.path, "status", "--porcelain"), "")
+
     def test_nothing_else_in_treadle_runs_git_on_the_ledger_or_pushes(self):
-        for path in sorted((ROOT / "treadle").glob("*.py")):
+        shell = ROOT / "treadle" / "shell" / "ledger.py"
+        for path in sorted((ROOT / "treadle").rglob("*.py")):
             text = path.read_text()
-            if path.name != "ledger.py" and re.search(r"ledger", text, re.I):
-                self.assertNotIn("subprocess", text, path.name)
-        module = (ROOT / "treadle" / "ledger.py").read_text()
+            if path != shell and re.search(r"ledger", text, re.I):
+                self.assertNotIn("subprocess", text, str(path))
+        module = shell.read_text()
         self.assertNotRegex(module, r'"(push|pull|fetch|remote|clone)"')
         self.assertEqual(module.count("subprocess.run("), 1)
 
