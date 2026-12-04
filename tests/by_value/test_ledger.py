@@ -459,6 +459,121 @@ class DamageTests(Base):
             Ledger.open(Settings(self.root / "l3", self.state), checkout=self.checkout)
 
 
+class FixRoundTests(Base):
+    def test_line_separators_in_a_state_line_do_not_split_it(self):
+        self.start()
+        for char in ("\u2028", "\u2029", "\u0085", "\x0b", "\x0c", "\x1c", "\r", "\n"):
+            with self.subTest(char=repr(char)):
+                with self.ledger.write("x") as tx:
+                    tx.append_state("pick-1", {"state": "running", "note": f"a{char}b"})
+                last = self.ledger.state("pick-1")
+                self.assertEqual(last["note"], f"a{char}b")
+                self.assertEqual(last["seq"], len(self.ledger.lines("pick-1")))
+        self.assertEqual([l["seq"] for l in self.ledger.lines("pick-1")], list(range(1, 10)))
+
+    def make_other_repo(self):
+        other = self.root / "someone-elses"
+        other.mkdir()
+        git(other, "init", "-q")
+        (other / "work.txt").write_text("committed\n")
+        git(other, "add", "-A")
+        git(other, "-c", "user.name=x", "-c", "user.email=x@invalid", "commit", "-q", "-m", "c")
+        (other / "work.txt").write_text("uncommitted edit\n")
+        (other / "new.txt").write_text("untracked\n")
+        return other
+
+    def test_an_existing_repository_is_refused_as_a_ledger_and_left_alone(self):
+        other = self.make_other_repo()
+        sorted_git_listing = os.listdir(other / ".git")
+        with self.assertRaises(SettingsRefused):
+            Ledger.open(Settings(other, self.state), checkout=self.checkout)
+        self.assertEqual((other / "work.txt").read_text(), "uncommitted edit\n")
+        self.assertEqual((other / "new.txt").read_text(), "untracked\n")
+        self.assertEqual(sorted(p.name for p in other.iterdir()), [".git", "new.txt", "work.txt"])
+        self.assertEqual(git(other, "rev-list", "--count", "HEAD"), "1")
+        self.assertEqual(os.listdir(other / ".git"), sorted_git_listing)
+
+    def test_a_repository_with_no_commit_and_other_files_is_refused(self):
+        other = self.root / "fresh"
+        other.mkdir()
+        git(other, "init", "-q")
+        (other / "mine.txt").write_text("x")
+        with self.assertRaises(SettingsRefused):
+            Ledger.open(Settings(other, self.state), checkout=self.checkout)
+        self.assertEqual((other / "mine.txt").read_text(), "x")
+
+    def test_a_link_at_lines_is_refused_and_not_written_through(self):
+        self.start()
+        (self.ledger.path / "picks" / "pick-1" / "lines.jsonl").unlink()
+        (self.ledger.path / "picks" / "pick-1" / "lines.jsonl").symlink_to(self.root / "elsewhere")
+        git(self.ledger.path, "add", "-A")
+        git(self.ledger.path, "-c", "user.name=x", "-c", "user.email=x@invalid", "commit", "-q", "-m", "l")
+        with self.assertRaises(LedgerDamaged):
+            with self.ledger.write("x") as tx:
+                tx.append_state("pick-1", {"state": "x"})
+        self.assertFalse((self.root / "elsewhere").exists())
+
+    def test_first_opens_at_once_all_succeed(self):
+        code = (
+            "import sys\nfrom pathlib import Path\nfrom treadle.ledger import Ledger, Settings\n"
+            "Ledger.open(Settings(Path(sys.argv[1]), Path(sys.argv[2])), checkout=Path(sys.argv[3]))\n"
+        )
+        fresh = self.root / "fresh-ledger"
+        procs = [
+            subprocess.Popen([os.sys.executable, "-c", code, str(fresh), str(self.state), str(self.checkout)], cwd=ROOT)
+            for _ in range(6)
+        ]
+        self.assertEqual([p.wait(timeout=60) for p in procs], [0] * 6)
+        self.assertEqual(git(fresh, "rev-list", "--count", "HEAD"), "1")
+
+    def test_the_ledger_it_made_is_reopened(self):
+        self.start()
+        again = Ledger.open(self.settings, checkout=self.checkout)
+        self.assertEqual(again.picks(), ["pick-1"])
+        self.assertEqual(git(self.ledger.path, "show", "HEAD~1:LEDGER").strip(), "treadle-ledger/1")
+
+    def test_restore_leaves_what_is_not_the_modules_alone(self):
+        self.start()
+        (self.ledger.path / "stray.txt").write_text("keep")
+        self.start("pick-2")
+        self.assertEqual((self.ledger.path / "stray.txt").read_text(), "keep")
+
+    def test_a_picks_link_is_refused_before_anything_is_removed(self):
+        outside = self.root / "outside"
+        (outside / "empty1" / "e2").mkdir(parents=True)
+        (outside / "keep.txt").write_text("keep")
+        (self.ledger.path / "picks").symlink_to(outside)
+        with self.assertRaises(LedgerDamaged):
+            self.start()
+        self.assertTrue((outside / "empty1" / "e2").is_dir())
+        self.assertEqual((outside / "keep.txt").read_text(), "keep")
+
+    def test_a_committed_picks_link_is_refused_before_anything_is_removed(self):
+        outside = self.root / "outside"
+        (outside / "empty1" / "e2").mkdir(parents=True)
+        picks = self.ledger.path / "picks"
+        picks.symlink_to(outside)
+        git(self.ledger.path, "add", "picks")
+        git(self.ledger.path, "-c", "user.name=x", "-c", "user.email=x@invalid", "commit", "-q", "-m", "link")
+        with self.assertRaises(LedgerDamaged):
+            self.start()
+        picks.unlink()  # the link is still in the last commit, with a real folder on disk
+        picks.mkdir()
+        with self.assertRaises(LedgerDamaged):
+            self.start()
+        self.assertTrue((outside / "empty1" / "e2").is_dir())
+
+    def test_an_untracked_link_inside_picks_is_removed_not_followed(self):
+        self.start()
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "keep.txt").write_text("keep")
+        (self.ledger.path / "picks" / "pick-1" / "away").symlink_to(outside)
+        self.start("pick-2")
+        self.assertFalse(os.path.lexists(self.ledger.path / "picks" / "pick-1" / "away"))
+        self.assertEqual((outside / "keep.txt").read_text(), "keep")
+
+
 class LookupTests(Base):
     def test_walk_back_from_a_commit_to_its_pick(self):
         self.start("pick-1")

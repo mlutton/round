@@ -13,8 +13,7 @@ Layout, one folder per pick:
     picks/<pick id>/ruling-<n>.json  one per ruling, each written once
 
 Every write is one git commit, made by this module while it holds the ledger
-lock (an exclusive flock on a file inside the ledger's .git folder, so it is
-never in a commit). A failed write raises and puts the ledger back to its last
+lock (an exclusive flock on the ledger folder itself, so it makes no file). A failed write raises and puts the ledger back to its last
 commit, so nothing uncommitted is left behind. Readers read the last commit,
 never the folder on disk, so a half-finished write is not seen as current.
 There is no retry, no background committer, and nothing here pushes.
@@ -61,6 +60,9 @@ FORMS = {
     "line": (TICKET, "the ticket in its form: repo:<owner>/<name>#<number>"),
     "commit": (COMMIT, "40 lower-case hex characters"),
 }
+
+MARKER_FILE = "LEDGER"
+MARKER_TEXT = "treadle-ledger/1\n"
 
 _RULING = re.compile(r"ruling-([1-9][0-9]{0,5})\.json")
 
@@ -192,6 +194,11 @@ def _git_env() -> dict[str, str]:
     return env
 
 
+def _split_lines(text: str) -> list[str]:
+    """The lines of a lines file. Only a newline ends one; str.splitlines also splits on U+2028 and others."""
+    return text.split("\n")[:-1] if text.endswith("\n") else text.split("\n") if text else []
+
+
 def _dump(value: object, *, indent: int | None) -> str:
     try:
         text = json.dumps(value, sort_keys=True, indent=indent, ensure_ascii=False, allow_nan=False)
@@ -252,19 +259,40 @@ class Ledger:
         worked_on: Iterable[Path] = (),
         checkout: Path | None = None,
     ) -> "Ledger":
-        """Check the settings and open the ledger, making it if its folder is new or empty."""
+        """Check the settings and open the ledger, making it if its folder is new or empty.
+
+        An existing folder is accepted only if this module made it: its first
+        commit holds the marker file. Any other repository or folder is refused,
+        so a wrong setting can never reach into somebody else's work.
+        """
         path, _state = check_locations(settings, worked_on, checkout)
         ledger = cls(path)
         path.mkdir(exist_ok=True)
-        if not (path / ".git").exists():
-            if any(path.iterdir()):
-                raise SettingsRefused(f"the ledger folder is not empty and is not a ledger: {settings.ledger}")
-            ledger._git("init", "--quiet", "--template=", "--object-format=sha1", "--initial-branch=main")
-        with ledger._locked():
+        with ledger._locked():  # a lock on the folder itself: it makes no file in a folder we may refuse
+            git_folder = path / ".git"
+            if os.path.lexists(git_folder):
+                if git_folder.is_symlink() or not git_folder.is_dir():
+                    raise SettingsRefused(f"the ledger's .git is not a folder: {settings.ledger}")
+            else:
+                if any(path.iterdir()):
+                    raise SettingsRefused(f"the ledger folder is not empty and is not a ledger: {settings.ledger}")
+                ledger._git("init", "--quiet", "--template=", "--object-format=sha1", "--initial-branch=main")
             try:
                 ledger._git("rev-parse", "--verify", "--quiet", "HEAD")
-            except WriteFailed:  # a first open that died before its first commit
-                ledger._git("commit", "--quiet", "--allow-empty", "-m", "ledger")
+            except WriteFailed:
+                # No commit yet, which is also what a first open that died looks like:
+                # only our own files may be here.
+                if {p.name for p in path.iterdir()} - {".git", MARKER_FILE}:
+                    raise SettingsRefused(
+                        f"the ledger folder holds a repository with no commit and other files: {settings.ledger}"
+                    ) from None
+                (path / MARKER_FILE).write_text(MARKER_TEXT, encoding="utf-8")
+                ledger._git("add", "--", MARKER_FILE)
+                ledger._git("commit", "--quiet", "--allow-empty", "-m", "ledger", "--", MARKER_FILE)
+            if ledger._show(MARKER_FILE) != MARKER_TEXT:
+                raise SettingsRefused(
+                    f"the folder is a git repository that this module did not make: {settings.ledger}"
+                )
         return ledger
 
     # Git. The only place this module, and so Treadle, runs git on the ledger.
@@ -288,21 +316,44 @@ class Ledger:
         self._git("commit", "--quiet", "--allow-empty", "-m", message)
 
     def _restore(self) -> None:
-        """Put the folder back to the last commit: drop edits and files that were never committed."""
-        self._git("reset", "--quiet", "--hard", "HEAD")
+        """Put picks/ back to the last commit: drop edits and files that were never committed.
+
+        Touches only picks/, never anything else in the folder, and never follows
+        a link: a picks that is a link, on disk or in the last commit, is refused first.
+        """
+        picks = self.path / "picks"
+        if picks.is_symlink():
+            raise LedgerDamaged("picks is a link")
+        committed = self._git("ls-tree", "HEAD", "--", "picks")
+        if committed and not committed.startswith("040000 tree"):
+            raise LedgerDamaged("picks is not a folder in the last commit")
+        if picks.exists() and not picks.is_dir():
+            raise LedgerDamaged("picks is not a folder")
+        real_picks = Path(os.path.realpath(picks))
+        self._git("reset", "--quiet")  # the index only; the folder's files are not touched
+        if committed:
+            self._git("restore", "--source=HEAD", "--worktree", "--", "picks")
         for name in self._git("ls-files", "--others", "-z", "--", "picks").split("\0"):
-            if name:
-                (self.path / name).unlink()
-        for folder, _dirs, _files in sorted(os.walk(self.path / "picks", topdown=False)):
-            try:
-                os.rmdir(folder)
-            except OSError:
-                pass
-        (self.path / "picks").mkdir(exist_ok=True)
+            if not name:
+                continue
+            target = self.path / name
+            parent = Path(os.path.realpath(target.parent))
+            if parent != real_picks and real_picks not in parent.parents:
+                raise LedgerDamaged(f"{name} is reached through a link")
+            target.unlink()
+        if picks.is_dir():
+            for folder, _dirs, _files in os.walk(picks, topdown=False, followlinks=False):
+                if Path(folder) == picks:
+                    continue
+                try:
+                    os.rmdir(folder)
+                except OSError:
+                    pass
+        picks.mkdir(exist_ok=True)
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
-        fd = os.open(self.path / ".git" / "treadle-write.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        fd = os.open(self.path, os.O_RDONLY | os.O_DIRECTORY)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             yield
@@ -354,7 +405,7 @@ class Ledger:
         check_form("pick", pick)
         text = self._show(f"picks/{pick}/lines.jsonl") or ""
         try:
-            lines = [json.loads(line) for line in text.splitlines()]
+            lines = [json.loads(line) for line in _split_lines(text)]
         except json.JSONDecodeError as error:
             raise LedgerDamaged(f"picks/{pick}/lines.jsonl holds a line that is not JSON") from error
         if not all(isinstance(line, dict) for line in lines):
@@ -477,9 +528,13 @@ class Write:
         """Append one line to the pick's state lines. The last line is the current state."""
         _line_text(state)
         path = self._folder(pick, make=False) / "lines.jsonl"
+        if path.is_symlink():
+            raise LedgerDamaged(f"picks/{pick}/lines.jsonl is a link")
         # Under the lock the folder is exactly the last commit plus this write's own edits.
-        count = len(path.read_text(encoding="utf-8").splitlines()) if path.exists() else 0
+        count = len(_split_lines(path.read_text(encoding="utf-8"))) if path.exists() else 0
         line = _dump({**state, "seq": count + 1}, indent=None)
+        if "\n" in line:
+            raise FormRefused("a state line may not hold a raw newline")
         if len(line.encode()) > MAX_LINE_BYTES:
             raise FormRefused(f"a state line is over {MAX_LINE_BYTES} bytes")
         with open(path, "a", encoding="utf-8") as handle:
