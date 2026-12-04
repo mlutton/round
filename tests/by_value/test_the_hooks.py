@@ -137,6 +137,40 @@ class HookTests(unittest.TestCase):
     def test_a_name_with_glob_characters_beside_a_clean_file_is_scanned(self):
         self.assert_refused_for_name("[x].txt")
 
+    def test_a_name_that_reads_as_a_stage_of_another_file_is_scanned(self):
+        self.write("x", "fine\n")
+        self.git("add", "x")
+        self.assertEqual(self.commit().returncode, 0)
+        self.write("0:x", f"{MARKER}\n")
+        self.git("add", "--", "0:x")
+        done = self.commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+
+    def test_a_clean_file_named_like_a_stage_passes(self):
+        self.write("x", "fine\n")
+        self.write("1:x", "fine\n")
+        self.git("add", "--", "x", "1:x")
+        done = self.commit()
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_a_renamed_file_with_a_marker_is_refused(self):
+        self.write("a.txt", "fine fine fine fine\nmore text here\n")
+        self.git("add", "a.txt")
+        self.assertEqual(self.commit().returncode, 0)
+        self.git("mv", "a.txt", "b.txt")
+        self.write("b.txt", f"fine fine fine fine\nmore text here\n{MARKER}\n")
+        self.git("add", "b.txt")
+        self.assertNotEqual(self.commit().returncode, 0)
+
+    def test_a_staged_file_that_cannot_be_read_is_refused(self):
+        self.write("a.txt", "fine\n")
+        self.git("add", "a.txt")
+        blob = self.git("rev-parse", ":a.txt").stdout.strip()
+        (self.repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        done = self.commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("cannot read", done.stdout)
+
     def test_a_binary_staged_file_is_refused_by_a_scan_that_refuses_it(self):
         self.scan.write_text("#!/bin/sh\ncat >/dev/null\nexit 3\n")
         self.write("a.txt", "fine\n")

@@ -3,8 +3,10 @@ file, read from the index. Used by the pre-commit hook (and so by pre-merge-comm
 
 Usage: staged_scan.py <scan program>
 
-The staged list is read NUL-delimited, so any file name is handled as it is, and a staged file
-whose content cannot be read is a refusal, never a clean file. Exit 0 when every file passes,
+The staged list is read NUL-delimited from `git diff --cached --raw -z`, so any file name is
+handled as it is. Each file is read by its staged blob id, never by name (git would read a name
+such as `0:x` as stage 0 of `x`); the name goes only into messages. A staged file whose content
+cannot be read is a refusal, never a clean file. Exit 0 when every file passes,
 1 otherwise. Standard library only.
 """
 
@@ -16,25 +18,36 @@ def refuse(text):
     print(f"commit refused: {text}", file=sys.stderr)
 
 
+def staged_files(raw_output):
+    """(new-side blob id as text, new path as bytes) for each entry of `git diff --raw -z`."""
+    tokens = raw_output.split(b"\0")
+    found = []
+    i = 0
+    while i < len(tokens) and tokens[i].startswith(b":"):
+        fields = tokens[i].split()
+        paths = 2 if fields[4][:1] in (b"R", b"C") else 1
+        found.append((fields[3].decode("ascii"), tokens[i + paths]))
+        i += 1 + paths
+    return found
+
+
 def main(argv):
     if len(argv) != 2:
         refuse("staged_scan.py needs the scan program as its one argument")
         return 1
     scan = argv[1]
     listing = subprocess.run(
-        ["git", "diff", "--cached", "-z", "--name-only", "--diff-filter=ACMR"],
+        ["git", "diff", "--cached", "--raw", "-z", "--no-abbrev", "--diff-filter=ACMR"],
         stdout=subprocess.PIPE,
     )
     if listing.returncode != 0:
         refuse("cannot list the staged files")
         return 1
     bad = False
-    for raw in listing.stdout.split(b"\0"):
-        if not raw:
-            continue
+    for blob_id, raw in staged_files(listing.stdout):
         shown = ascii(raw.decode("utf-8", "backslashreplace"))
         blob = subprocess.run(
-            ["git", "cat-file", "blob", b":" + raw], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            ["git", "cat-file", "blob", blob_id], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
         if blob.returncode != 0:
             refuse(f"cannot read the staged content of: {shown}")
