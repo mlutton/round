@@ -50,7 +50,7 @@ SHUTTLE_COMMIT=<the 40-character commit the export is from> \
   recorded by state and never by value, and the script refuses to write a results
   file that still holds one.
 - It reuses the document building of `experiments/2026-12-02-shuttle-documents/`
-  by import, and `treadle.place` for the places.
+  by import, and `treadle.shell.place` for the places.
 - Tests that need no Shuttle: `tests/by_value/test_receipts_experiment.py`
   (reading a record, scrubbing, the machine reasons, `run_sample` with the Shuttle call
   stubbed through a refusal for uncommitted changes, a reused-id refusal and a success,

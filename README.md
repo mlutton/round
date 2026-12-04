@@ -18,6 +18,7 @@ version 0 and will change.
 - `treadle/core/schema.py` and `treadle/shell/schema.py`: the one parser that reads those files and judges a document against one. The core reads a document's bytes and judges it, on values; the shell reads a shape's data file.
 - `treadle/core/commands.py` and `treadle/shell/commands.py`: the `{support}` placeholder in an item's commands. The core replaces it; the shell makes the path absolute.
 - `treadle/core/shuttle.py` and `treadle/shell/shuttle.py`: the one place that builds Shuttle requests and reads Shuttle's records. The core decides, as plain functions on values: what a request holds, how long to wait for a call, what a record and the files it keeps must be, and every refusal. It reads record version 12 and writes input version 1, and raises one error, `RecordRefused`, with a `kind`, for a record that is missing, not JSON, of an unknown version or of the wrong shape, or a kept file that is unusable or whose hash is not the record's. The shell carries out the effects: it writes the request, starts Shuttle, stops it past the cap (a request to stop first, then force) and reads each file once.
+- `treadle/core/place.py` and `treadle/shell/place.py`: working clones and places. In the state folder, `clones/` holds one bare clone per repository form (`repo:<owner>/<name>` or `fixture:<path>`) and `places/` one fresh place per run. A place is made by `git init` and a fetch of one commit, never by cloning a clone, so it shows no reference and no commit of another attempt. After a run the closing commit the record names is fetched, by its id, into the clone under `refs/treadle/run/<run id>`, and the reference is checked to lead to that commit. A finished place is deleted, and places an abandoned pick left are swept; removal stays inside `places/` and never follows a link. The core decides (forms, folders, reference names, the guard, what to remove); the shell runs git and removes.
 - A command that says whether a file has the shape:
 
 ```
@@ -33,7 +34,7 @@ Python 3.11 or later, standard library only. Tests:
 python3 -m unittest discover -s tests/by_value
 ```
 
-Make a fresh Git place from an item's fixture and print its base commit:
+Make a fresh Git place from an item's fixture and print its base commit (the version 0 item; it makes the fixture's commit in a temporary clone, then the place by init and a fetch):
 
 ```
 python3 -m treadle place <item file> <folder>

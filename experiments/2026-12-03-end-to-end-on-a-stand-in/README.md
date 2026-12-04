@@ -209,7 +209,7 @@ Against `treadle/data/item.json` (version 0). The prototype's shape is `item_sha
   `mark` were left out, not tested.
 - **Where the first place comes from.** The first slice's `place` has a required `fixture`
   and a required `base_commit`. The base commit is not known when an item is written (the
-  place is made afterwards), and `treadle.place.make_place` ignores it. The prototype drops
+  place is made afterwards), and `treadle.shell.place.make_place_from_item` ignores it. The prototype drops
   it. With fixed dates and identity the base commit is the same for the same files (0266695
   in all three runs), so the pick can record it instead.
 - **Where a later item's place comes from.** A fix item needs `place.carried_from`: the earlier

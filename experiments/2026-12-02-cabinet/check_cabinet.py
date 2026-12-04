@@ -24,7 +24,7 @@ ROOT = HERE.parents[1]
 CABINET = HERE / "cabinet"
 sys.path.insert(0, str(ROOT))
 
-from treadle.place import make_place  # noqa: E402
+from treadle.shell.place import make_place_from_item as make_place  # noqa: E402
 
 PLACE_ITEM = "samples/clean/item.json"  # only its fixture is used, to make a place
 

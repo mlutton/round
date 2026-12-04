@@ -100,7 +100,7 @@ def _git(folder: Path, *args: str) -> str:
 def first_place(fixture: Path, folder: Path) -> str:
     """Copy the fixture into a new folder, make it a one-commit repository, return the commit.
 
-    treadle.place.make_place does the same but reads an item/0 file; this item's shape differs.
+    treadle.shell.place.make_place_from_item does the same but reads an item/0 file; this item's shape differs.
     """
     if os.path.lexists(folder):
         raise FileExistsError(f"place already exists: {folder}")

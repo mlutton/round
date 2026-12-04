@@ -22,7 +22,7 @@ SHUTTLE_CHECKOUT=<folder holding Shuttle> \
   python3 experiments/2026-12-02-shuttle-documents/check_documents.py <new output folder>
 ```
 
-For each sample item the script makes the item's place with `treadle.place`,
+For each sample item the script makes the item's place with `treadle.shell.place`,
 builds one document per fact, per step the executor does and per check, writes
 them to `<output folder>/documents/`, runs `python3 -m shuttle check` on each,
 prints the table below and writes it to `results.md` and, with Shuttle's full

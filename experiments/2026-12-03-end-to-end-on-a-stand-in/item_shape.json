@@ -1,6 +1,6 @@
 {
   "schema_version": 0,
-  "about": "The prototype's own item shape, in Treadle's shape language (treadle/schema.py reads it). One JSON object; every field required, no other allowed. Differs from treadle/data/item.json in: steps say `by` command or role, with `command` and `role` both always present; place says where it comes from (fixture, or carried from an earlier outcome); no base_commit, mark, support, inherits_checks_from or by-other steps.",
+  "about": "The prototype's own item shape, in Treadle's shape language (treadle/core/schema.py judges it). One JSON object; every field required, no other allowed. Differs from treadle/data/item.json in: steps say `by` command or role, with `command` and `role` both always present; place says where it comes from (fixture, or carried from an earlier outcome); no base_commit, mark, support, inherits_checks_from or by-other steps.",
   "defs": {
     "id": {"kind": "pattern", "pattern": "[a-z0-9-]{1,40}", "expects": "1 to 40 characters of a-z, 0-9 and -", "about": "An item id."},
     "hex40": {"kind": "pattern", "pattern": "[0-9a-f]{40}", "expects": "40 lower-case hex characters", "about": "A commit id."},

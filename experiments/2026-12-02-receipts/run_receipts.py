@@ -31,7 +31,7 @@ sys.path.insert(0, str(HERE))
 
 import mapping  # noqa: E402
 from treadle.shell import schema  # noqa: E402
-from treadle.place import make_place  # noqa: E402
+from treadle.shell.place import make_place_from_item as make_place  # noqa: E402
 
 
 def _load_documents_module():
