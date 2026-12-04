@@ -1,0 +1,77 @@
+{
+  "schema": "item/e2e-0",
+  "id": "slugify",
+  "request": "slug-requests",
+  "sequence": 1,
+  "parent": null,
+  "ask": "Write slugify in slug.py: lower-case the text and join its words with single dashes, with no dash at either end.",
+  "place": {
+    "fixture": "place",
+    "carried_from": null
+  },
+  "starting_facts": [
+    {
+      "name": "the tests fail before the work",
+      "command": ["/usr/bin/python3", "-B", "-m", "unittest"],
+      "expect": {"exit_code": 1, "stdout": null}
+    },
+    {
+      "name": "slug.py is there",
+      "command": ["/usr/bin/test", "-f", "slug.py"],
+      "expect": {"exit_code": 0, "stdout": null}
+    }
+  ],
+  "steps": [
+    {
+      "name": "write the version file",
+      "by": "command",
+      "command": ["/usr/bin/python3", "-B", "-c", "open('VERSION', 'w').write('1\\n')"],
+      "role": null,
+      "time_limit_seconds": 30
+    },
+    {
+      "name": "write slugify",
+      "by": "role",
+      "command": null,
+      "role": "builder",
+      "time_limit_seconds": 60
+    }
+  ],
+  "cases": [
+    {
+      "name": "words",
+      "given": "The text is Hello World.",
+      "when": "slugify reads it.",
+      "then": "It returns hello-world.",
+      "test": "test_slug.SlugTests.test_words"
+    },
+    {
+      "name": "collapse",
+      "given": "The text is a  --  b.",
+      "when": "slugify reads it.",
+      "then": "It returns a-b.",
+      "test": "test_slug.SlugTests.test_collapse"
+    },
+    {
+      "name": "trim",
+      "given": "The text is two spaces, Hi!, two spaces.",
+      "when": "slugify reads it.",
+      "then": "It returns hi, with no dash at either end.",
+      "test": "test_slug.SlugTests.test_trim"
+    }
+  ],
+  "checks": [
+    {
+      "name": "run the tests",
+      "command": ["/usr/bin/python3", "-B", "-m", "unittest"]
+    },
+    {
+      "name": "no stub is left",
+      "command": ["/usr/bin/python3", "-B", "-c", "assert 'NotImplementedError' not in open('slug.py').read()"]
+    }
+  ],
+  "outside": [
+    {"what": "The test file test_slug.py: do not change it.", "repository": null}
+  ],
+  "additional_context": ""
+}

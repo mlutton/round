@@ -1,0 +1,128 @@
+{
+  "schema_version": 0,
+  "about": "The prototype's own item shape, in Treadle's shape language (treadle/schema.py reads it). One JSON object; every field required, no other allowed. Differs from treadle/data/item.json in: steps say `by` command or role, with `command` and `role` both always present; place says where it comes from (fixture, or carried from an earlier outcome); no base_commit, mark, support, inherits_checks_from or by-other steps.",
+  "defs": {
+    "id": {"kind": "pattern", "pattern": "[a-z0-9-]{1,40}", "expects": "1 to 40 characters of a-z, 0-9 and -", "about": "An item id."},
+    "hex40": {"kind": "pattern", "pattern": "[0-9a-f]{40}", "expects": "40 lower-case hex characters", "about": "A commit id."},
+    "hex64": {"kind": "pattern", "pattern": "[0-9a-f]{64}", "expects": "64 lower-case hex characters", "about": "A sha256."},
+    "relative_path": {"kind": "pattern", "pattern": "[^/\\n][^\\n]*", "expects": "a relative path (text that does not start with a slash)", "about": "A path resolved against the folder that holds the file."},
+    "command": {"kind": "list", "items": {"kind": "text"}, "non_empty": true, "first_absolute": true, "about": "A command: a non-empty list of text whose first item is an absolute path."}
+  },
+  "fields": [
+    {"name": "schema", "kind": "const", "value": "item/e2e-0", "about": "The shape and its version."},
+    {"name": "id", "kind": "ref", "ref": "id", "about": "This item's id."},
+    {"name": "request", "kind": "text", "about": "The chain's id."},
+    {"name": "sequence", "kind": "integer", "at_least": 1, "about": "The item's place in its chain, from 1."},
+    {
+      "name": "parent",
+      "kind": "object",
+      "nullable": true,
+      "about": "null for a first item; otherwise the item this one follows and why.",
+      "fields": [
+        {"name": "item", "kind": "ref", "ref": "id", "about": "The parent item's id."},
+        {"name": "link", "kind": "word", "words": ["fix", "re-run", "reshape"], "about": "How this item follows its parent."},
+        {"name": "reason", "kind": "text", "about": "Why."}
+      ]
+    },
+    {"name": "ask", "kind": "text", "about": "What is asked."},
+    {
+      "name": "place",
+      "kind": "object",
+      "about": "Where the work starts: a fixture folder, or the closing commit of an earlier item's outcome. Exactly one is given; the shape language cannot say so.",
+      "fields": [
+        {"name": "fixture", "kind": "ref", "ref": "relative_path", "nullable": true, "about": "The folder the first place is made from, or null."},
+        {
+          "name": "carried_from",
+          "kind": "object",
+          "nullable": true,
+          "about": "An earlier outcome's last closing commit, or null.",
+          "fields": [
+            {"name": "item", "kind": "ref", "ref": "id", "about": "The earlier item."},
+            {"name": "closing_commit", "kind": "ref", "ref": "hex40", "about": "The commit the work starts from."},
+            {"name": "place", "kind": "ref", "ref": "relative_path", "about": "The earlier place that holds the commit, from the folder that holds this item."}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "starting_facts",
+      "kind": "list",
+      "about": "Facts a command can rerun, checked before any step.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "name", "kind": "text", "about": "What the fact is."},
+          {"name": "command", "kind": "ref", "ref": "command", "about": "The command that shows it."},
+          {
+            "name": "expect",
+            "kind": "object",
+            "about": "What the command should give.",
+            "fields": [
+              {"name": "exit_code", "kind": "integer", "about": "The exit code."},
+              {"name": "stdout", "kind": "text", "blank_ok": true, "nullable": true, "about": "The standard output; null means it is not compared (not read by the prototype)."}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "steps",
+      "kind": "list",
+      "non_empty": true,
+      "about": "The steps, in order. A step is a command or a role's work.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "name", "kind": "text", "about": "The step's name."},
+          {"name": "by", "kind": "word", "words": ["command", "role"], "about": "command: Treadle runs `command`. role: the named role does the work."},
+          {"name": "command", "kind": "ref", "ref": "command", "nullable": true, "about": "The command when by is command; null when by is role."},
+          {"name": "role", "kind": "text", "nullable": true, "about": "The role's name when by is role; null when by is command."},
+          {"name": "time_limit_seconds", "kind": "number", "above": 0, "about": "The most time the step may take."}
+        ],
+        "rules": [
+          {"when": {"field": "by", "is": "role"}, "require_not_blank": "role"}
+        ]
+      }
+    },
+    {
+      "name": "cases",
+      "kind": "list",
+      "about": "The cases the work must meet.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "name", "kind": "text", "about": "The case's name."},
+          {"name": "given", "kind": "text", "about": "The starting state."},
+          {"name": "when", "kind": "text", "about": "What happens."},
+          {"name": "then", "kind": "text", "about": "What should follow."},
+          {"name": "test", "kind": "text", "about": "The test that pins it."}
+        ]
+      }
+    },
+    {
+      "name": "checks",
+      "kind": "list",
+      "about": "Commands Treadle runs after the steps; exit code 0 is met.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "name", "kind": "text", "about": "The check's name."},
+          {"name": "command", "kind": "ref", "ref": "command", "about": "The command that runs the check."}
+        ]
+      }
+    },
+    {
+      "name": "outside",
+      "kind": "list",
+      "about": "What is outside the work.",
+      "items": {
+        "kind": "object",
+        "fields": [
+          {"name": "what", "kind": "text", "about": "What is outside."},
+          {"name": "repository", "kind": "text", "nullable": true, "about": "The repository it lives in, or null."}
+        ]
+      }
+    },
+    {"name": "additional_context", "kind": "text", "blank_ok": true, "about": "Facts a person adds; may be empty."}
+  ]
+}
