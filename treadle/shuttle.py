@@ -6,7 +6,7 @@ record fields. It accepts one record version (`ACCEPTED_RECORD_VERSION`) and one
 record other than the version itself.
 
 A `Call` says what Treadle wants run, in Treadle's words. `run` turns it into a Shuttle input
-document, starts `python3 -m shuttle run` under a cap of its own (`CALL_CAP_SECONDS`, apart from
+document, starts `python3 -m shuttle run` under a cap of its own (the call's limit plus `CALL_MARGIN_SECONDS`, apart from
 the run's own time limit), and returns a `Result` holding what Shuttle observed (the receipt)
 apart from what the executor claimed (its statement). Only the command driver is used: no vendor
 model is ever started.
@@ -20,6 +20,7 @@ import json
 import os
 import re
 import signal
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -28,10 +29,15 @@ from pathlib import Path
 ACCEPTED_RECORD_VERSION = 12
 ACCEPTED_INPUT_VERSION = 1
 
-# The longest Treadle waits for one call to Shuttle, from start to return. It is not the run's
-# limit (`Call.time_limit_seconds`, which Shuttle enforces on the run); it only stops Treadle
-# waiting for ever on a Shuttle that does not return.
-CALL_CAP_SECONDS = 180
+# The longest Treadle waits for one call to Shuttle, from start to return, is the call's own time
+# limit plus this margin for Shuttle's start and stop. The run's limit itself is Shuttle's to
+# enforce (`Call.time_limit_seconds`); the cap only stops Treadle waiting for ever on a Shuttle that
+# does not return. Past the cap Treadle asks Shuttle to stop (SIGTERM, which Shuttle handles: it
+# ends the run, removes its run area and writes its record) and waits this long for it to end
+# before it forces it.
+CALL_MARGIN_SECONDS = 60
+STOP_GRACE_SECONDS = 30
+RECORD_CAP = 16_000_000  # bytes of a record that are read
 OUTPUT_CAP = 4000  # characters kept of a run's standard output and standard error
 STATEMENT_CAP = 1_000_000  # bytes of a kept statement that are read
 
@@ -41,7 +47,9 @@ KIND_FOR_PURPOSE = {"command": "plain", "role": "build", "judge": "judge"}
 REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 # Why a record was refused.
-NOT_JSON = "not_json"
+NOT_JSON = "not_json"  # the record, or the kept statement, is not JSON (or is nested too deeply)
+RECORD_MISSING = "record_missing"  # the record file is not there or cannot be read
+MALFORMED = "malformed"  # version 12, but a field the module reads is missing or of the wrong type
 UNKNOWN_VERSION = "unknown_version"
 HASH_MISMATCH = "hash_mismatch"
 KEPT_FILE_UNUSABLE = "kept_file_unusable"  # missing, not a plain file, no hash in the record, or too large
@@ -108,6 +116,7 @@ class Result:
     standard_error_sha256: str | None = None
     statement: dict | None = None  # parsed from the kept copy, only after its hash matched the record
     output_tail: str = ""
+    stopped_by_cap: bool = False  # Treadle stopped Shuttle at the cap; the record, if any, is what Shuttle left
 
 
 def sha256_file(path: Path) -> str:
@@ -169,116 +178,175 @@ def build_document(call: Call) -> dict:
     return document
 
 
-def _pair(group: object, name: str):
-    """The value of one receipt field when its state is `value`, otherwise None."""
-    if not isinstance(group, dict):
-        return None
-    pair = group.get(name)
-    if isinstance(pair, dict) and pair.get("state") == "value":
-        return pair.get("value")
-    return None
-
-
-def _kept(group: object, name: str) -> tuple[Path | None, str | None]:
-    kept = _pair(group, name)
-    if isinstance(kept, dict) and isinstance(kept.get("kept_at"), str):
-        return Path(kept["kept_at"]), kept.get("hash")
-    return None, None
-
-
-def _check_kept(path: Path, expected: object, what: str) -> None:
-    """Refuse a kept file that is not a plain file whose sha256 is the one the record gives."""
-    if not isinstance(expected, str) or not expected:
-        raise RecordRefused(KEPT_FILE_UNUSABLE, f"the record gives no hash for the kept {what}")
-    if path.is_symlink() or not path.is_file():
-        raise RecordRefused(KEPT_FILE_UNUSABLE, f"the kept {what} is not a plain file")
+def _json(data: bytes, what: str):
     try:
-        actual = sha256_file(path)
+        return json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError) as error:
+        raise RecordRefused(NOT_JSON, f"the {what} is not valid JSON: {type(error).__name__}") from error
+
+
+def _pair(group: dict, name: str, types: tuple, where: str):
+    """The value of one receipt field when its state is `value`, otherwise None.
+
+    The field must be there, in Shuttle's `{state, value}` form, and a value must be of one of
+    `types` (a bool is never taken for a number); anything else is `MALFORMED`.
+    """
+    pair = group.get(name)
+    if not isinstance(pair, dict) or not isinstance(pair.get("state"), str) or "value" not in pair:
+        raise RecordRefused(MALFORMED, f"the record has no field {where}.{name}")
+    if pair["state"] != "value":
+        return None
+    value = pair["value"]
+    if isinstance(value, bool) and bool not in types or not isinstance(value, types):
+        raise RecordRefused(MALFORMED, f"the field {where}.{name} is not of the expected type")
+    return value
+
+
+def _group(receipt: dict, name: str) -> dict:
+    group = receipt.get(name)
+    if not isinstance(group, dict):
+        raise RecordRefused(MALFORMED, f"the record has no {name} part")
+    return group
+
+
+def _kept(group: dict, name: str, where: str) -> tuple[Path | None, str | None]:
+    kept = _pair(group, name, (dict,), where)
+    if kept is None:
+        return None, None
+    if not isinstance(kept.get("kept_at"), str) or not isinstance(kept.get("hash"), str):
+        raise RecordRefused(MALFORMED, f"the field {where}.{name} does not name a kept file and its hash")
+    return Path(kept["kept_at"]), kept["hash"]
+
+
+def _read_kept(path: Path, expected: str, what: str, keep: int | None = None, limit: int | None = None) -> bytes:
+    """Read a kept file once, and return what was read after checking its sha256 against `expected`.
+
+    The file must be a plain file (not a link). It is read in blocks and hashed as it is read.
+    With `limit`, a file longer than that is refused before the rest is read, and all of it is
+    returned; with `keep`, only the last `keep` bytes are returned.
+    """
+    if not expected:
+        raise RecordRefused(KEPT_FILE_UNUSABLE, f"the record gives no hash for the kept {what}")
+    digest, kept, size = hashlib.sha256(), b"", 0
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise RecordRefused(KEPT_FILE_UNUSABLE, f"the kept {what} is not a plain file")
+            for block in iter(lambda: handle.read(1 << 16), b""):
+                size += len(block)
+                if limit is not None and size > limit:
+                    raise RecordRefused(KEPT_FILE_UNUSABLE, f"the kept {what} is too large")
+                digest.update(block)
+                kept = (kept + block)[-keep:] if keep is not None else kept + block
     except OSError as error:
         raise RecordRefused(KEPT_FILE_UNUSABLE, f"the kept {what} could not be read: {type(error).__name__}") from error
-    if actual != expected:
+    if digest.hexdigest() != expected:
         raise RecordRefused(HASH_MISMATCH, f"the kept {what}'s hash is not the record's")
-
-
-def _tail(path: Path) -> str:
-    with path.open("rb") as handle:
-        handle.seek(0, os.SEEK_END)
-        handle.seek(max(0, handle.tell() - 4 * OUTPUT_CAP))
-        data = handle.read()
-    return data.decode("utf-8", errors="replace")[-OUTPUT_CAP:]
+    return kept
 
 
 def read_record(path: Path) -> Result:
     """Read one outcome record and check every file it keeps against the record's hash.
 
-    Raises `RecordRefused` for a record that is not JSON, one whose version is not the accepted
-    one (refused before any other field is read), and a kept file that is missing or whose hash
-    differs from the record's. No kept file is read before it has been checked.
+    Raises `RecordRefused` for a record that is missing (`record_missing`) or not JSON
+    (`not_json`); one whose version is not the accepted one (`unknown_version`, refused before any
+    other field is read); one of the accepted version that lacks a field this module reads or has
+    one of the wrong type (`malformed`); and a kept file that is missing, not a plain file or too
+    large (`kept_file_unusable`) or whose hash differs from the record's (`hash_mismatch`). Each
+    file is read once, and the bytes hashed are the bytes used. No kept file is read before the
+    version has been accepted.
     """
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except (ValueError, OSError) as error:
-        raise RecordRefused(NOT_JSON, f"the record is not valid JSON: {type(error).__name__}") from error
+        with path.open("rb") as handle:
+            data = handle.read(RECORD_CAP + 1)
+    except OSError as error:
+        raise RecordRefused(RECORD_MISSING, f"the record could not be read: {type(error).__name__}") from error
+    if len(data) > RECORD_CAP:
+        raise RecordRefused(MALFORMED, "the record is too large")
+    record = _json(data, "record")
     header = record.get("header") if isinstance(record, dict) else None
     version = header.get("record_version") if isinstance(header, dict) else None
     if type(version) is not int or version != ACCEPTED_RECORD_VERSION:
         raise RecordRefused(UNKNOWN_VERSION, f"record version {version!r}; this module reads {ACCEPTED_RECORD_VERSION}")
     receipt = record.get("receipt")
     if not isinstance(receipt, dict):
-        raise RecordRefused(NOT_JSON, "the record has no receipt object")
-    ending, execution, executor = receipt.get("ending"), receipt.get("execution"), receipt.get("executor")
+        raise RecordRefused(MALFORMED, "the record has no receipt object")
+    ending, execution, executor = _group(receipt, "ending"), _group(receipt, "execution"), _group(receipt, "executor")
+    ending_word = _pair(ending, "ending", (str,), "ending")
+    if ending_word is None:
+        raise RecordRefused(MALFORMED, "the record gives no ending")
     result = Result(
-        ending=_pair(ending, "ending") or "unreadable",
-        reason=_pair(ending, "reason"),
-        reason_text=_pair(ending, "reason_text"),
-        exit_code=_pair(execution, "exit_code"),
-        commit_before=_pair(execution, "fingerprint_before"),
-        commit_after=_pair(execution, "fingerprint_after"),
-        changed_nothing=_pair(execution, "changed_nothing"),
-        files_added=_pair(execution, "files_added"),
-        files_changed=_pair(execution, "files_changed"),
-        files_deleted=_pair(execution, "files_deleted"),
+        ending=ending_word,
+        reason=_pair(ending, "reason", (str,), "ending"),
+        reason_text=_pair(ending, "reason_text", (str,), "ending"),
+        exit_code=_pair(execution, "exit_code", (int,), "execution"),
+        commit_before=_pair(execution, "fingerprint_before", (str,), "execution"),
+        commit_after=_pair(execution, "fingerprint_after", (str,), "execution"),
+        changed_nothing=_pair(execution, "changed_nothing", (bool,), "execution"),
+        files_added=_pair(execution, "files_added", (int,), "execution"),
+        files_changed=_pair(execution, "files_changed", (int,), "execution"),
+        files_deleted=_pair(execution, "files_deleted", (int,), "execution"),
         record_path=path,
-        record_sha256=sha256_file(path),
-        reference_hashes=_pair(execution, "reference_hashes"),
-        statement_state=_pair(executor, "statement_state"),
+        record_sha256=hashlib.sha256(data).hexdigest(),
+        reference_hashes=_pair(execution, "reference_hashes", (dict,), "execution"),
+        statement_state=_pair(executor, "statement_state", (str,), "executor"),
     )
-    result.standard_output_path, result.standard_output_sha256 = _kept(execution, "standard_output_kept")
-    result.standard_error_path, result.standard_error_sha256 = _kept(execution, "standard_error_kept")
+    result.standard_output_path, result.standard_output_sha256 = _kept(execution, "standard_output_kept", "execution")
+    result.standard_error_path, result.standard_error_sha256 = _kept(execution, "standard_error_kept", "execution")
     tails = []
     for name, kept_path, kept_hash in (
         ("standard error", result.standard_error_path, result.standard_error_sha256),
         ("standard output", result.standard_output_path, result.standard_output_sha256),
     ):
         if kept_path is not None:
-            _check_kept(kept_path, kept_hash, name)
-            tails.append(_tail(kept_path))
+            tails.append(_read_kept(kept_path, kept_hash, name, keep=4 * OUTPUT_CAP).decode("utf-8", errors="replace")[-OUTPUT_CAP:])
     result.output_tail = "".join(tails)[-OUTPUT_CAP:]
-    location = _pair(executor, "statement_location")
-    result.statement_sha256 = _pair(executor, "statement_hash")
-    if result.statement_state == "right_shape" and isinstance(location, str):
+    location = _pair(executor, "statement_location", (str,), "executor")
+    result.statement_sha256 = _pair(executor, "statement_hash", (str,), "executor")
+    if result.statement_state == "right_shape":
+        if location is None or result.statement_sha256 is None:
+            raise RecordRefused(MALFORMED, "the record has a statement of the right shape but not where it is kept, or its hash")
         result.statement_path = Path(location)
-        _check_kept(result.statement_path, result.statement_sha256, "statement")
-        with result.statement_path.open("rb") as handle:
-            data = handle.read(STATEMENT_CAP + 1)
-        if len(data) > STATEMENT_CAP:
-            raise RecordRefused(KEPT_FILE_UNUSABLE, "the kept statement is too large")
-        if hashlib.sha256(data).hexdigest() != result.statement_sha256:
-            raise RecordRefused(HASH_MISMATCH, "the kept statement's hash is not the record's")
-        try:
-            result.statement = json.loads(data.decode("utf-8"))
-        except ValueError:
-            raise RecordRefused(NOT_JSON, "the kept statement is not valid JSON")
+        statement = _json(_read_kept(result.statement_path, result.statement_sha256, "statement", limit=STATEMENT_CAP), "kept statement")
+        if not isinstance(statement, dict):
+            raise RecordRefused(MALFORMED, "the kept statement is not an object")
+        result.statement = statement
     return result
 
 
-def run(call: Call, shuttle: Path, documents: Path, cap_seconds: float = CALL_CAP_SECONDS) -> Result:
+def _stop(process: subprocess.Popen, grace_seconds: float) -> str:
+    """Stop the Shuttle process Treadle started: ask first (SIGTERM, which Shuttle handles), force after the grace.
+
+    Returns its standard error. Only the process group Treadle made for it is signalled.
+    """
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        stderr = process.communicate(timeout=grace_seconds)[1]
+    except subprocess.TimeoutExpired:
+        stderr = None
+    # Whatever of the group is left (Shuttle ended, or did not) is forced now.
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    return stderr if stderr is not None else process.communicate()[1]
+
+
+def run(call: Call, shuttle: Path, documents: Path, cap_seconds: float | None = None, grace_seconds: float = STOP_GRACE_SECONDS) -> Result:
     """Start Shuttle on one call and read the record it left.
 
-    Waits at most `cap_seconds` for Shuttle to return; past that it stops the process it started
-    (its whole process group) and returns `no_record`. A record Shuttle left is read with
-    `read_record`, which can raise `RecordRefused`.
+    Waits at most `cap_seconds` for Shuttle to return (by default the call's time limit plus
+    `CALL_MARGIN_SECONDS`). Past that it stops the process it started, SIGTERM first and SIGKILL
+    after `grace_seconds`, and reads the record Shuttle wrote if it wrote one (`stopped_by_cap` is
+    then true); with none it returns `no_record`. A record is read with `read_record`, which can
+    raise `RecordRefused`.
     """
+    if cap_seconds is None:
+        cap_seconds = call.time_limit_seconds + CALL_MARGIN_SECONDS
     document = build_document(call)
     record = call.records / f"{call.request_id}.outcome.json"
     if os.path.lexists(record):
@@ -296,16 +364,20 @@ def run(call: Call, shuttle: Path, documents: Path, cap_seconds: float = CALL_CA
         text=True,
         start_new_session=True,
     )
+    capped = False
     try:
         _, stderr = process.communicate(timeout=cap_seconds)
     except subprocess.TimeoutExpired:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        process.communicate()
-        return Result(ending="no_record", reason_text=f"Shuttle did not return within {cap_seconds:g} seconds")
+        capped = True
+        stderr = _stop(process, grace_seconds)
+    finally:
+        if process.poll() is None:  # Treadle is itself being interrupted: do not leave Shuttle behind
+            _stop(process, grace_seconds)
     if not record.is_file():
+        if capped:
+            return Result(ending="no_record", stopped_by_cap=True, reason_text=f"Shuttle did not return within {cap_seconds:g} seconds and left no record")
         line = stderr.strip().splitlines()[0] if stderr.strip() else "no output"
         return Result(ending="no_record", reason_text=line[:300])
-    return read_record(record)
+    result = read_record(record)
+    result.stopped_by_cap = capped
+    return result

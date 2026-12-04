@@ -15,6 +15,7 @@ the saved records. One test, skipped unless SHUTTLE_CHECKOUT names a Shuttle che
 command through the real one.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -138,7 +139,91 @@ class Refusals(TempCase):
     def test_receipt_that_is_not_an_object(self):
         for receipt in ("text", [], None, 3):
             record = self.edit("plain-exit-0", lambda d, r=receipt: d.update(receipt=r))
-            self.refused(shuttle.NOT_JSON, record)
+            self.refused(shuttle.MALFORMED, record)
+
+    def test_record_file_missing(self):
+        self.refused(shuttle.RECORD_MISSING, self.root / "nothing.outcome.json")
+
+    def test_version_12_without_the_parts_the_module_reads(self):
+        record = copy_set("plain-exit-0", self.root)
+        header = {"record_version": 12}
+        for data in ({"header": header}, {"header": header, "receipt": {}}, {"header": header, "receipt": {"ending": {}, "execution": {}, "executor": {}}}):
+            record.write_text(json.dumps(data))
+            self.refused(shuttle.MALFORMED, record)
+
+    def test_no_ending_word(self):
+        for pair in ({"state": "none", "value": None}, {"state": "value", "value": {"x": 1}}, {"state": "value", "value": 5}):
+            record = self.edit("plain-exit-0", lambda d, p=pair: d["receipt"]["ending"].update(ending=p))
+            self.refused(shuttle.MALFORMED, record)
+
+    def test_a_field_of_the_wrong_type(self):
+        changes = (
+            ("execution", "exit_code", "3"),
+            ("execution", "exit_code", True),
+            ("execution", "changed_nothing", 1),
+            ("execution", "fingerprint_after", 7),
+            ("execution", "reference_hashes", ["x"]),
+            ("ending", "reason_text", {"a": 1}),
+        )
+        for part, name, value in changes:
+            record = self.edit("plain-exit-0", lambda d, a=(part, name, value): d["receipt"][a[0]].update({a[1]: {"state": "value", "value": a[2]}}))
+            self.refused(shuttle.MALFORMED, record)
+
+    def test_a_field_that_is_missing(self):
+        record = self.edit("plain-exit-0", lambda d: d["receipt"]["execution"].pop("exit_code"))
+        self.refused(shuttle.MALFORMED, record)
+
+    def test_kept_file_named_without_its_hash(self):
+        record = self.edit("plain-exit-3", lambda d: d["receipt"]["execution"]["standard_output_kept"]["value"].pop("hash"))
+        self.refused(shuttle.MALFORMED, record)
+
+    def test_statement_of_the_right_shape_without_a_place(self):
+        record = self.edit("build-done", lambda d: d["receipt"]["executor"].update(statement_location={"state": "none", "value": None}))
+        self.refused(shuttle.MALFORMED, record)
+
+    def test_a_statement_that_is_not_an_object(self):
+        record = copy_set("build-done", self.root)
+        self.rehash_statement(record, "[1, 2]")
+        self.refused(shuttle.MALFORMED, record)
+
+    def rehash_statement(self, record: Path, text: str) -> None:
+        kept = self.root / "slugify-r04.statement.kept"
+        kept.write_text(text)
+        data = json.loads(record.read_text())
+        data["receipt"]["executor"]["statement_hash"]["value"] = shuttle.sha256_file(kept)
+        record.write_text(json.dumps(data))
+
+    def test_a_deeply_nested_record(self):
+        record = copy_set("plain-exit-0", self.root)
+        record.write_text("[" * 100000)
+        self.refused(shuttle.NOT_JSON, record)
+
+    def test_a_deeply_nested_statement(self):
+        record = copy_set("build-done", self.root)
+        self.rehash_statement(record, "[" * 100000)
+        self.refused(shuttle.NOT_JSON, record)
+
+    def test_a_file_is_read_once_and_the_bytes_hashed_are_the_bytes_used(self):
+        record = copy_set("plain-exit-3", self.root)
+        output = self.root / "plain-r01.standard-output.kept"
+        real_open = os.open
+        swapped_after_open = []
+
+        def open_then_replace(path, flags, *more):
+            descriptor = real_open(path, flags, *more)
+            if Path(path) == output and not swapped_after_open:
+                swapped = self.root / "swapped"
+                swapped.write_text("swapped after the check\n")
+                os.replace(swapped, output)
+                swapped_after_open.append(True)
+            return descriptor
+
+        with mock.patch.object(os, "open", open_then_replace):
+            result = shuttle.read_record(record)
+        self.assertEqual(swapped_after_open, [True])
+        self.assertEqual(result.output_tail, "err-text\nout-text\n")
+        data = record.read_bytes()
+        self.assertEqual(result.record_sha256, hashlib.sha256(data).hexdigest())
 
     def test_statement_hash_mismatch(self):
         record = copy_set("build-done", self.root)
@@ -178,7 +263,7 @@ class Refusals(TempCase):
         def change(data):
             data["receipt"]["executor"]["statement_hash"] = {"state": "none", "value": None}
 
-        self.refused(shuttle.KEPT_FILE_UNUSABLE, self.edit("build-done", change))
+        self.refused(shuttle.MALFORMED, self.edit("build-done", change))
 
     def test_statement_too_large(self):
         record = copy_set("build-done", self.root)
@@ -187,11 +272,7 @@ class Refusals(TempCase):
 
     def test_statement_that_matches_but_is_not_json(self):
         record = copy_set("build-done", self.root)
-        kept = self.root / "slugify-r04.statement.kept"
-        kept.write_text("not json")
-        data = json.loads(record.read_text())
-        data["receipt"]["executor"]["statement_hash"]["value"] = shuttle.sha256_file(kept)
-        record.write_text(json.dumps(data))
+        self.rehash_statement(record, "not json")
         self.refused(shuttle.NOT_JSON, record)
 
 
@@ -266,25 +347,43 @@ class Requests(TempCase):
 # A stand-in `shuttle` package: `python3 -m shuttle run <document>` reads the document and either
 # copies one of the saved sets into its records folder or does what the case says.
 FAKE = '''
-import json, os, shutil, sys, time
+import json, os, shutil, signal, sys, time
 from pathlib import Path
 
 document = json.loads(Path(sys.argv[2]).read_text())
 case = {case!r}
+records = Path(document["records_location"])
+source = Path({source!r})
+
+
+def write_record():
+    for file in source.iterdir():
+        target = records / file.name.replace({old!r}, document["request_id"])
+        if file.name.endswith(".outcome.json"):
+            target.write_text(file.read_text().replace("{{records}}", str(records)).replace({old!r}, document["request_id"]))
+        else:
+            shutil.copy(file, target)
+
+
 if case == "sleep":
+    Path({marker!r}).write_text(str(os.getpid()))
+    time.sleep(60)
+if case == "term-writes-record":
+    def on_term(number, frame):
+        write_record()
+        Path({marker!r}).with_suffix(".stopped").write_text("asked to stop")
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, on_term)
+    Path({marker!r}).write_text(str(os.getpid()))
+    time.sleep(60)
+if case == "ignores-term":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     Path({marker!r}).write_text(str(os.getpid()))
     time.sleep(60)
 if case == "refuse":
     print("shuttle: refused for a reason\\nmore", file=sys.stderr)
     sys.exit(2)
-records = Path(document["records_location"])
-source = Path({source!r})
-for file in source.iterdir():
-    target = records / file.name.replace({old!r}, document["request_id"])
-    if file.name.endswith(".outcome.json"):
-        target.write_text(file.read_text().replace("{{records}}", str(records)).replace({old!r}, document["request_id"]))
-    else:
-        shutil.copy(file, target)
+write_record()
 Path({seen!r}).write_text(json.dumps(document))
 '''
 
@@ -339,30 +438,52 @@ class Running(TempCase):
         self.assertEqual(result.ending, "no_record")
         self.assertEqual(result.reason_text, "shuttle: refused for a reason")
 
+    def gone(self, pid: int) -> bool:
+        for _ in range(50):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            time.sleep(0.1)
+        return False
+
     def test_the_cap_stops_a_call_that_does_not_return(self):
         checkout = self.fake("sleep")
         started = time.monotonic()
         result = shuttle.run(a_call(self.root), checkout, self.root / "documents", cap_seconds=3)
         self.assertLess(time.monotonic() - started, 20)
-        self.assertEqual(result.ending, "no_record")
+        self.assertEqual((result.ending, result.stopped_by_cap), ("no_record", True))
         self.assertIn("did not return within 3 seconds", result.reason_text)
-        pid = int((self.root / "pid").read_text())
-        for _ in range(50):
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(0.1)
-        with self.assertRaises(ProcessLookupError):
-            os.kill(pid, 0)
+        self.assertTrue(self.gone(int((self.root / "pid").read_text())))
+
+    def test_past_the_cap_shuttle_is_asked_to_stop_and_its_record_is_read(self):
+        checkout = self.fake("term-writes-record", "plain-exit-3", "plain-r01")
+        result = shuttle.run(a_call(self.root), checkout, self.root / "documents", cap_seconds=3)
+        self.assertTrue((self.root / "pid.stopped").exists())
+        self.assertEqual((result.ending, result.exit_code, result.stopped_by_cap), ("ended_by_itself", 3, True))
+
+    def test_shuttle_that_ignores_the_request_is_forced_after_the_grace(self):
+        checkout = self.fake("ignores-term")
+        started = time.monotonic()
+        result = shuttle.run(a_call(self.root), checkout, self.root / "documents", cap_seconds=3, grace_seconds=1)
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual((result.ending, result.stopped_by_cap), ("no_record", True))
+        self.assertTrue(self.gone(int((self.root / "pid").read_text())))
+
+    def test_the_cap_follows_the_calls_own_limit(self):
+        checkout = self.fake("sleep")
+        started = time.monotonic()
+        with mock.patch.object(shuttle, "CALL_MARGIN_SECONDS", 1):
+            result = shuttle.run(a_call(self.root, time_limit_seconds=2), checkout, self.root / "documents")
+        self.assertTrue(2.5 < time.monotonic() - started < 20)
+        self.assertIn("did not return within 3 seconds", result.reason_text)
 
     def test_the_cap_is_apart_from_the_runs_own_limit(self):
         document = shuttle.build_document(a_call(self.root, time_limit_seconds=5))
         self.assertEqual(document["time_limit_seconds"], 5)
         self.assertNotIn("cap", json.dumps(document))
 
-    @unittest.skipUnless(os.environ.get("SHUTTLE_CHECKOUT"), "SHUTTLE_CHECKOUT is not set")
-    def test_a_plain_command_through_the_real_shuttle(self):
+    def real_place(self) -> None:
         import subprocess
 
         place = self.root / "place"
@@ -373,9 +494,26 @@ class Running(TempCase):
         for args in (["init", "-q", "."], ["add", "-A"], ["commit", "-qm", "base"]):
             subprocess.run(["git", *args], cwd=place, env=env, check=True)
         (self.root / "records").mkdir()
+
+    @unittest.skipUnless(os.environ.get("SHUTTLE_CHECKOUT"), "SHUTTLE_CHECKOUT is not set")
+    def test_a_plain_command_through_the_real_shuttle(self):
+        self.real_place()
         call = a_call(self.root, argv=["/usr/bin/sh", "-c", "echo out; exit 3"], time_limit_seconds=30)
         result = shuttle.run(call, Path(os.environ["SHUTTLE_CHECKOUT"]), self.root / "documents")
         self.assertEqual((result.ending, result.exit_code, result.output_tail), ("ended_by_itself", 3, "out\n"))
+
+    @unittest.skipUnless(os.environ.get("SHUTTLE_CHECKOUT"), "SHUTTLE_CHECKOUT is not set")
+    def test_a_capped_run_through_the_real_shuttle_leaves_a_record_and_no_run_area(self):
+        self.real_place()
+        temporary = self.root / "tmp"
+        temporary.mkdir()
+        call = a_call(self.root, argv=["/usr/bin/sleep", "90"], time_limit_seconds=60)
+        with mock.patch.dict(os.environ, {"TMPDIR": str(temporary)}):
+            result = shuttle.run(call, Path(os.environ["SHUTTLE_CHECKOUT"]), self.root / "documents", cap_seconds=5)
+        self.assertTrue(result.stopped_by_cap)
+        self.assertNotEqual(result.ending, "no_record")
+        self.assertTrue((self.root / "records/item-r01.outcome.json").is_file())
+        self.assertEqual([p.name for p in temporary.glob("shuttle-run-area-*")], [])
 
 
 class OnlyThisModuleTalksToShuttle(unittest.TestCase):
