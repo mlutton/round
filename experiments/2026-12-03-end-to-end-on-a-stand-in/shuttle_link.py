@@ -24,7 +24,6 @@ FORMAT_VERSION = 1
 RUN_TIMEOUT_SECONDS = 180
 OUTPUT_CAP = 4000  # characters kept of a run's standard output and standard error
 
-# Treadle's three purposes and the Shuttle kind each is run as.
 VERDICT_LINE = re.compile(r"VERDICT: (pass|fix)")
 
 # What the caller asks of a judge, in Shuttle's statement words: the verdict line and the reasons.
@@ -33,6 +32,7 @@ VERDICT_ASK = (
     "For a fix, give each thing to fix as one item of not_done_as_asked; leave it empty for a pass.",
 )
 
+# Treadle's three purposes and the Shuttle kind each is run as.
 KIND_FOR_PURPOSE = {"command": "plain", "role": "build", "judge": "judge"}
 
 
@@ -222,15 +222,18 @@ def run(call: Call, shuttle: Path, documents: Path) -> Result:
     document_file = documents / f"{call.request_id}.json"
     document_file.write_text(json.dumps(build_document(call), indent=2) + "\n", encoding="utf-8")
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    done = subprocess.run(
-        [sys.executable, "-m", "shuttle", "run", str(document_file)],
-        cwd=shuttle,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        timeout=RUN_TIMEOUT_SECONDS,
-    )
+    try:
+        done = subprocess.run(
+            [sys.executable, "-m", "shuttle", "run", str(document_file)],
+            cwd=shuttle,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=RUN_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        return Result(ending="no_record", reason_text=f"Shuttle did not return within {RUN_TIMEOUT_SECONDS} seconds")
     record = call.records / f"{call.request_id}.outcome.json"
     if not record.is_file():
         line = done.stderr.strip().splitlines()[0] if done.stderr.strip() else "no output"

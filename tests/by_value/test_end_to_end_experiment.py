@@ -328,6 +328,15 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(built["reach"], {"visible": ["/s"]})
         self.assertEqual(shuttle_link.build_document(self.call(purpose="judge", instruction="x"))["kind"], "judge")
 
+    def test_a_shuttle_call_that_does_not_return_is_a_run_with_no_record(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as folder:
+            call = self.call(records=Path(folder), place=Path(folder))
+            with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 1)):
+                result = shuttle_link.run(call, Path(folder), Path(folder) / "docs")
+            self.assertEqual(result.ending, "no_record")
+
     def test_only_the_link_names_shuttle_fields(self):
         for name in ("pick.py", "run_item.py"):
             text = (FOLDER / name).read_text()

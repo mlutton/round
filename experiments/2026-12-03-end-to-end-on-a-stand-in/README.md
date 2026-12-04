@@ -49,7 +49,9 @@ One module, `shuttle_link.py`, builds Shuttle's input documents, starts Shuttle 
 its records. It reads only record version 12 and refuses any other before it reads a
 field other than the version (`RecordVersionRefused`; the pick then ends as
 `record_refused`). `pick.py` holds the flow, the places, the instructions and the outcome.
-A test fails if `pick.py` or `run_item.py` names a Shuttle input or record field.
+A test fails if `pick.py` or `run_item.py` contains any of a short list of Shuttle field
+names; it does not catch every one. `pick.py` still holds Shuttle's ending words
+(`ended_by_itself`, `could_not_start`) and the freeze reference prefix.
 
 ## Layout
 
@@ -169,7 +171,7 @@ What it costs:
   earlier outcome is refused by this prototype (`Unsupported`); making a place from an earlier
   pick's last place is only tested between runs of one pick.
 - Shuttle's `check` form was not used, so the outcome has no readiness answer.
-- One sample, one machine. Timeouts, a killed run, a wrong-shaped statement and a record of
+- One sample, one machine. A Shuttle call that does not return in time ends as a run with no record (tested with a stub only). Timeouts of the executor, a killed run, a wrong-shaped statement and a record of
   another version were not made to happen live; the last two are covered by tests with made
   records or stubs only.
 - A command step that needs a program of its own (the first slice's `{support}`) was not
