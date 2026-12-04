@@ -37,12 +37,14 @@ import or name of the effect appears in the core. What a reviewer looks for is e
 function that calls a method on a handed-in object whose result depends on the world (the disk, a
 process, the clock, the environment, a lock), or that hands such an object on. The shell hands the
 core values and plans, never an object that reaches the world. Also not claimed, because none of it
-reaches outside the process: text built from attributes by `str.format`, rebinding a forbidden name
-that is then never used, and changing an allowed module's own attributes (`json.loads = ...`). What
-is closed, and tested by planted sources: the reach through an allowed module, a core module's own
-imports (a name it imported itself cannot be imported from it, and no import is renamed or made below
-the top of a module), a built-in not on `BUILTINS_ALLOWED`, dunder and underscore attributes, frame and generator attributes, class-pattern keywords,
-and `treadle` chains that leave the core. Whether to close the first gap further is the owner's to
+reaches outside the process: text built from attributes by `str.format`, and changing an allowed
+module's own attributes (`json.loads = ...`). `type` is allowed only as a one-argument call by name;
+a call that returns `type` (`type(object)(...)`) can still make a class, which reaches nothing
+outside the process. What is closed, and tested by planted sources: the reach through an allowed
+module, a core module's own imports (a name it imported itself cannot be imported from it, and no
+import is renamed or made below the top of a module), a built-in not on `BUILTINS_ALLOWED`, dunder
+and underscore attributes, frame and generator attributes, class-pattern keywords, and `treadle`
+chains that leave the core. Whether to close the first gap further is the owner's to
 rule, and until it is ruled it is a known gap.
 
 `check_source` is the checking logic: source text and a module's dotted name in, a list of
