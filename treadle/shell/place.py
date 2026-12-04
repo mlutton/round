@@ -4,9 +4,14 @@ This module resolves paths, runs git (isolated from the caller's global config a
 Removal works on one open descriptor of the `places/` folder, opened without following a link;
 every look, unlink and removal is relative to it, so it cannot leave that folder even if the
 folder's path is swapped meanwhile. A link is unlinked as itself, never followed, and a folder
-on another device (a mount) is never entered.
+on another device or another mount (a bind mount has the same device, so the mount id is
+compared too) is never entered. A folder is pinned before it is emptied; if something renames
+it out of the place after that, it is still emptied (and made writable) where it now is, since
+the work follows the pinned folder, never a path. It then holds only what was in the place when
+it was pinned, and no link is followed.
 """
 
+import errno
 import os
 import shutil
 import stat
@@ -212,7 +217,8 @@ def keep_closing(state: Path, repository: str, place_id: str, run_id: str, closi
     place = state / core.PLACES / place_id
     args = _ok(core.fetch_closing_args(str(place), run_id, closing))
     reference = _ok(core.run_reference(run_id))
-    _ok(core.check_reference_unused(bool(_git(clone, "for-each-ref", "--format=%(refname)", reference)), reference))
+    existing = _git(clone, "for-each-ref", "--format=%(objectname)", reference) or None
+    _ok(core.check_reference_unused(existing, closing, reference))
     _git(clone, *args)
     try:
         _ok(core.check_head(_git(clone, "rev-parse", "--verify", f"{reference}^{{commit}}"), closing))
@@ -244,8 +250,9 @@ def _open_places(state: Path) -> int:
             pass
         try:
             return os.open(core.PLACES, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=state_fd)
-        except OSError as error:  # a link, or not a folder
-            raise PlaceError(core._refuse(core.UNSAFE, "not_a_folder", f"{state / core.PLACES} must be a real folder: {error.strerror}")) from error
+        except OSError as error:
+            not_a_folder = error.errno in (errno.ELOOP, errno.ENOTDIR)
+            raise PlaceError(core.open_failure(str(state / core.PLACES), not_a_folder, error.strerror or str(error))) from error
     finally:
         os.close(state_fd)
 
@@ -254,18 +261,27 @@ def _kind_of(mode: int) -> str:
     return "folder" if stat.S_ISDIR(mode) else "link" if stat.S_ISLNK(mode) else "other"
 
 
-def _remove_entry(parent_fd: int, name: str, places_device: int) -> None:
+def _mount_id(fd: int) -> int | None:
+    """The mount a descriptor's file is on, from /proc; None if it cannot be read."""
+    try:
+        with open(f"/proc/self/fdinfo/{fd}", encoding="utf-8") as handle:
+            return core.parse_mount_id(handle.read())
+    except OSError:
+        return None
+
+
+def _remove_entry(parent_fd: int, name: str, root: tuple[int, int | None]) -> None:
     """Remove one entry relative to an open folder. Never follows a link; never enters another device."""
     seen = os.lstat(name, dir_fd=parent_fd)
-    action = _ok(core.plan_entry(_kind_of(seen.st_mode), seen.st_dev, places_device))
-    if action == "unlink":
-        os.unlink(name, dir_fd=parent_fd)
+    if _kind_of(seen.st_mode) != "folder":
+        os.unlink(name, dir_fd=parent_fd)  # a link or file is removed as itself
         return
     pin = os.open(name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)  # opens whatever its mode
     try:
         now = os.fstat(pin)
         if (now.st_dev, now.st_ino) != (seen.st_dev, seen.st_ino):
             raise PlaceError(core._refuse(core.UNSAFE, "swapped", f"{name} changed while it was being removed"))
+        _ok(core.plan_entry("folder", now.st_dev, root[0], _mount_id(pin), root[1]))
         if now.st_mode & 0o700 != 0o700:
             os.chmod(f"/proc/self/fd/{pin}", now.st_mode | 0o700)  # a read-only folder: made writable through the pinned folder
         fd = os.open(f"/proc/self/fd/{pin}", os.O_RDONLY | os.O_DIRECTORY)
@@ -273,7 +289,7 @@ def _remove_entry(parent_fd: int, name: str, places_device: int) -> None:
         os.close(pin)
     try:
         for child in os.listdir(fd):
-            _remove_entry(fd, child, places_device)
+            _remove_entry(fd, child, root)
     finally:
         os.close(fd)
     os.rmdir(name, dir_fd=parent_fd)
@@ -289,7 +305,7 @@ def _remove_in(places_fd: int, name: str) -> None:
         except FileNotFoundError:
             pass
         _ok(core.plan_removal(name, kind))
-        _remove_entry(places_fd, name, os.fstat(places_fd).st_dev)
+        _remove_entry(places_fd, name, (os.fstat(places_fd).st_dev, _mount_id(places_fd)))
     except (OSError, RecursionError) as error:
         raise PlaceError(core._refuse(core.FAILED, "not_removed", f"{name} could not be removed: {error}")) from error
 

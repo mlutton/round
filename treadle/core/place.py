@@ -238,23 +238,50 @@ def plan_removal(name: object, kind: str) -> Removal | Refusal:
     return Removal(str(name), "tree" if kind == "folder" else "unlink")
 
 
-def plan_entry(kind: str, device: int, places_device: int) -> str | Refusal:
+def parse_mount_id(fdinfo: str) -> int | None:
+    """The `mnt_id` line of a descriptor's /proc fdinfo text, or None when it is not there."""
+    for line in fdinfo.splitlines():
+        name, _, value = line.partition(":")
+        if name == "mnt_id" and value.strip().isdigit():
+            return int(value)
+    return None
+
+
+def plan_entry(
+    kind: str, device: int, places_device: int, mount_id: int | None, places_mount_id: int | None
+) -> str | Refusal:
     """What to do with an entry met while removing a place: "descend" into a folder, or "unlink" anything else.
 
-    A folder on another device than the places folder (a mount) is never entered.
+    A folder on another device, or on another mount (a bind mount has the same device), is never
+    entered. If a mount id could not be read, the folder is not entered either.
     """
     if kind != "folder":
         return "unlink"
     if device != places_device:
         return _refuse(UNSAFE, "other_device", "a folder on another device is inside the place; it is not entered")
+    if mount_id is None or places_mount_id is None:
+        return _refuse(UNSAFE, "mount_unknown", "the mount of a folder inside the place could not be read; it is not entered")
+    if mount_id != places_mount_id:
+        return _refuse(UNSAFE, "other_mount", "a folder on another mount is inside the place; it is not entered")
     return "descend"
 
 
-def check_reference_unused(exists: bool, reference: str) -> Refusal | None:
-    """A run id is used once: its reference must not exist before the closing commit is fetched."""
-    if exists:
-        return _refuse(MISMATCH, "run_id_reused", f"{reference} already exists; a run id is used once")
-    return None
+def open_failure(path: str, not_a_folder: bool, why: str) -> Refusal:
+    """Why the places folder could not be opened: a link or a non-folder, or whatever the system said."""
+    if not_a_folder:
+        return _refuse(UNSAFE, "not_a_folder", f"{path} must be a real folder, not a link or a file")
+    return _refuse(FAILED, "cannot_open_places", f"{path} could not be opened: {why}")
+
+
+def check_reference_unused(existing: str | None, closing: str, reference: str) -> Refusal | None:
+    """A run id is used once, but a keep that crashed after its fetch may be repeated.
+
+    `existing` is what the reference leads to now, or None when it does not exist. It is accepted
+    only if it already leads to exactly the closing commit; any other commit is refused.
+    """
+    if existing is None or existing == closing:
+        return None
+    return _refuse(MISMATCH, "run_id_reused", f"{reference} already leads to {existing}; a run id is used once")
 
 
 @dataclass(frozen=True)

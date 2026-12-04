@@ -103,15 +103,33 @@ class RemovalTests(unittest.TestCase):
             self.assertIsInstance(core.plan_removal(name, "folder"), core.Refusal, name)
         self.assertEqual(core.plan_removal("a", "missing").code, "not_there")
 
-    def test_a_folder_on_another_device_is_never_entered(self):
-        self.assertEqual(core.plan_entry("folder", 7, 7), "descend")
-        self.assertEqual(core.plan_entry("folder", 8, 7).code, "other_device")
+    def test_a_folder_on_another_device_or_mount_is_never_entered(self):
+        self.assertEqual(core.plan_entry("folder", 7, 7, 30, 30), "descend")
+        self.assertEqual(core.plan_entry("folder", 8, 7, 30, 30).code, "other_device")
+        self.assertEqual(core.plan_entry("folder", 7, 7, 31, 30).code, "other_mount")  # a bind mount: same device
         for kind in ("link", "other"):
-            self.assertEqual(core.plan_entry(kind, 8, 7), "unlink")
+            self.assertEqual(core.plan_entry(kind, 8, 7, None, None), "unlink")
 
-    def test_a_reused_run_id_is_refused_whatever_the_commit(self):
-        self.assertIsNone(core.check_reference_unused(False, "refs/treadle/run/a"))
-        self.assertEqual(core.check_reference_unused(True, "refs/treadle/run/a").code, "run_id_reused")
+    def test_an_unreadable_mount_id_refuses(self):
+        self.assertEqual(core.plan_entry("folder", 7, 7, None, 30).code, "mount_unknown")
+        self.assertEqual(core.plan_entry("folder", 7, 7, 30, None).code, "mount_unknown")
+
+    def test_the_mount_id_is_read_from_fdinfo_text(self):
+        self.assertEqual(core.parse_mount_id("pos:\t0\nflags:\t0\nmnt_id:\t42\nino:\t5\n"), 42)
+        for text in ("", "pos: 0\n", "mnt_id: x\n", "mnt_id:\n"):
+            self.assertIsNone(core.parse_mount_id(text))
+
+    def test_opening_places_says_the_real_cause(self):
+        self.assertEqual(core.open_failure("/s/places", True, "x").code, "not_a_folder")
+        refusal = core.open_failure("/s/places", False, "Permission denied")
+        self.assertEqual(refusal.code, "cannot_open_places")
+        self.assertIn("Permission denied", refusal.message)
+
+    def test_a_reused_run_id_is_refused_unless_it_leads_to_the_same_commit(self):
+        ref = "refs/treadle/run/a"
+        self.assertIsNone(core.check_reference_unused(None, A, ref))
+        self.assertIsNone(core.check_reference_unused(A, A, ref))  # a crashed keep repeated
+        self.assertEqual(core.check_reference_unused(B, A, ref).code, "run_id_reused")
 
     def test_sweep_removes_what_is_not_kept(self):
         plan = core.plan_sweep([("a", "folder"), ("b", "folder"), ("c", "link")], keep={"b"})

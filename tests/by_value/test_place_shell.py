@@ -152,6 +152,8 @@ class NextPlaceTests(Base):
         folder, base = self.first()
         closing = close(folder, "out.txt", "changed\n")
         place.keep_closing(self.state, "fixture:fx", "p1", "run-1", closing)
+        # the same closing commit again (a keep that crashed after its fetch) is accepted
+        self.assertEqual(place.keep_closing(self.state, "fixture:fx", "p1", "run-1", closing), "refs/treadle/run/run-1")
         # the same run id and another commit, a child of the first as well as not: refused by the core
         later = close(folder, "more.txt", "more\n")
         for other in (later, base):
@@ -325,40 +327,102 @@ class RemovalSafetyTests(Base):
         real = place._remove_entry
         swapped = []
 
-        def swap_then_remove(parent_fd, name, device):
+        def swap_then_remove(parent_fd, name, root):
             if not swapped:
                 swapped.append(True)
                 os.rename(self.state / "places", self.state / "places-moved")
                 os.symlink(victim, self.state / "places")
-            return real(parent_fd, name, device)
+            return real(parent_fd, name, root)
 
         with mock.patch.object(place, "_remove_entry", swap_then_remove):
             place.remove_place(self.state, "p4")
         self.assertEqual((victim / "p4" / "precious").read_text(), "keep\n")
         self.assertFalse((self.state / "places-moved" / "p4").exists())  # it removed its own place
 
-    def test_a_folder_on_another_device_is_not_entered(self):
-        from types import SimpleNamespace
+    def _refuses_mnt(self, patched, expect):
         from unittest import mock
 
-        outside = self.root / "outside"
-        outside.mkdir()
         self.first("p1")
-        (self.state / "places" / "p1" / "mnt").mkdir()
-        (self.state / "places" / "p1" / "mnt" / "inside").write_text("keep\n")
-        real = os.lstat
+        mnt = self.state / "places" / "p1" / "mnt"
+        mnt.mkdir()
+        (mnt / "inside").write_text("keep\n")
+        with mock.patch.object(place, patched[0], patched[1](self)):
+            with self.assertRaises(place.PlaceError) as caught:
+                place.remove_place(self.state, "p1")
+        self.assertIn(expect, caught.exception.refusal.message)
+        self.assertEqual((mnt / "inside").read_text(), "keep\n")
 
-        def fake(path, *args, **kwargs):
-            seen = real(path, *args, **kwargs)
+    @staticmethod
+    def _is_mnt(fd):
+        return os.readlink(f"/proc/self/fd/{fd}").endswith("/p1/mnt")
+
+    def test_a_folder_on_another_device_is_not_entered(self):
+        from types import SimpleNamespace
+
+        real, real_lstat = os.fstat, os.lstat
+
+        def fake_for(test):
+            def fake(fd):
+                seen = real(fd)
+                if test._is_mnt(fd):
+                    return SimpleNamespace(st_mode=seen.st_mode, st_dev=seen.st_dev + 1, st_ino=seen.st_ino)
+                return seen
+            return fake
+
+        def fake_lstat(path, *args, **kwargs):
+            seen = real_lstat(path, *args, **kwargs)
             if path == "mnt":
                 return SimpleNamespace(st_mode=seen.st_mode, st_dev=seen.st_dev + 1, st_ino=seen.st_ino)
             return seen
 
-        with mock.patch.object(place.os, "lstat", fake):
+        from unittest import mock
+
+        self.first("p1")
+        mnt = self.state / "places" / "p1" / "mnt"
+        mnt.mkdir()
+        (mnt / "inside").write_text("keep\n")
+        with mock.patch.object(place.os, "fstat", fake_for(self)), mock.patch.object(place.os, "lstat", fake_lstat):
             with self.assertRaises(place.PlaceError) as caught:
                 place.remove_place(self.state, "p1")
         self.assertIn("another device", caught.exception.refusal.message)
-        self.assertEqual((self.state / "places" / "p1" / "mnt" / "inside").read_text(), "keep\n")
+        self.assertEqual((mnt / "inside").read_text(), "keep\n")
+
+    def test_a_folder_on_another_mount_of_the_same_device_is_not_entered(self):
+        real = place._mount_id
+        self._refuses_mnt(("_mount_id", lambda test: lambda fd: real(fd) + 1 if test._is_mnt(fd) else real(fd)), "another mount")
+
+    def test_an_unreadable_mount_id_refuses_rather_than_goes_on(self):
+        real = place._mount_id
+        self._refuses_mnt(("_mount_id", lambda test: lambda fd: None if test._is_mnt(fd) else real(fd)), "could not be read")
+
+    def test_a_real_bind_mount_is_not_entered(self):
+        import shutil as _shutil
+
+        if not _shutil.which("unshare") or subprocess.run(["unshare", "-r", "-m", "true"], capture_output=True).returncode != 0:
+            self.skipTest("no user and mount namespace here")
+        victim = self.root / "victim"
+        victim.mkdir()
+        (victim / "keep.txt").write_text("keep\n")
+        script = (
+            "import sys; from pathlib import Path; from treadle.shell import place\n"
+            "state, victim = Path(sys.argv[1]), Path(sys.argv[2])\n"
+            "items = state.parent / 'items'\n"
+            "folder, _ = place.first_place(state, 'p1', {'fixture': 'fx'}, items)\n"
+            "(folder / 'mnt').mkdir()\n"
+            "import subprocess\n"
+            "if subprocess.run(['mount', '--bind', str(victim), str(folder / 'mnt')]).returncode: sys.exit(77)\n"
+            "try:\n    place.remove_place(state, 'p1')\nexcept place.PlaceError as e:\n    print('refused', e)\n"
+            "else:\n    sys.exit(3)\n"
+        )
+        done = subprocess.run(
+            ["unshare", "-r", "-m", sys.executable, "-c", script, str(self.state), str(victim)],
+            cwd=ROOT, capture_output=True, text=True,
+        )
+        if done.returncode == 77:
+            self.skipTest("mount is not allowed here")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("another mount", done.stdout)
+        self.assertEqual((victim / "keep.txt").read_text(), "keep\n")
 
     def test_a_read_only_folder_inside_a_place_is_removed(self):
         folder, _ = self.first("p1")
