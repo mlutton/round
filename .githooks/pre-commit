@@ -1,11 +1,11 @@
 #!/bin/sh
 # Refuses a commit unless (a) the clone's user.email is a no-reply address and the author and
 # committer of this commit carry exactly it, and (b) the private-text scan passes on the staged
-# content of every added, copied, modified or renamed file (read from the index, not the working
-# folder; deletions are skipped; done by staged_scan.py beside this file, which also refuses a
-# staged file it cannot read). The scan refuses binary or non-UTF-8 content, so such a staged file
-# is refused. pre-merge-commit runs this same file, so a merge commit gets both
-# checks.
+# content of every added, copied, modified, renamed or type-changed file (read from the index,
+# not the working folder; deletions are skipped; done by staged_scan.py beside this file, which
+# also refuses a staged file it cannot read and a staged submodule, which it does not scan). The
+# scan refuses binary or non-UTF-8 content, so such a staged file is refused. pre-merge-commit
+# runs this same file, so a merge commit gets both checks.
 # The scan is the program named by the git config key treadle.privateScan, set per clone; with
 # the key unset or not executable the commit is refused.
 # Switch on, once per clone:

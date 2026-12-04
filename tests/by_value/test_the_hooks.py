@@ -162,14 +162,44 @@ class HookTests(unittest.TestCase):
         self.git("add", "b.txt")
         self.assertNotEqual(self.commit().returncode, 0)
 
+    def run_pre_commit(self):
+        return subprocess.run(
+            [str(HOOKS / "pre-commit")], cwd=self.repo, env=dict(self.env), text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+
     def test_a_staged_file_that_cannot_be_read_is_refused(self):
         self.write("a.txt", "fine\n")
         self.git("add", "a.txt")
         blob = self.git("rev-parse", ":a.txt").stdout.strip()
         (self.repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
-        done = self.commit()
+        done = self.run_pre_commit()
         self.assertNotEqual(done.returncode, 0, done.stdout)
         self.assertIn("cannot read", done.stdout)
+
+    def test_a_symlink_replaced_by_a_file_with_the_marker_is_refused(self):
+        os.symlink("elsewhere", self.repo / "l")
+        self.git("add", "l")
+        self.assertEqual(self.commit().returncode, 0)
+        (self.repo / "l").unlink()
+        self.write("l", f"{MARKER}\n")
+        self.git("add", "l")
+        self.assertNotEqual(self.run_pre_commit().returncode, 0)
+
+    def test_a_file_replaced_by_a_symlink_whose_target_has_the_marker_is_refused(self):
+        self.write("l", "fine\n")
+        self.git("add", "l")
+        self.assertEqual(self.commit().returncode, 0)
+        (self.repo / "l").unlink()
+        os.symlink(MARKER, self.repo / "l")
+        self.git("add", "l")
+        self.assertNotEqual(self.run_pre_commit().returncode, 0)
+
+    def test_a_staged_submodule_is_refused_and_the_message_says_why(self):
+        self.git("update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",sub")
+        done = self.run_pre_commit()
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("submodule is not scanned", done.stdout)
 
     def test_a_binary_staged_file_is_refused_by_a_scan_that_refuses_it(self):
         self.scan.write_text("#!/bin/sh\ncat >/dev/null\nexit 3\n")
