@@ -7,8 +7,9 @@ for the core, and carries out the plan in one ledger write.
 
 The lock is held by the process for the whole pick: the kernel lets it go when
 the process dies, SIGKILL included, which is how an abandoned pick shows. The
-lock file's descriptor is not inherited by a child process, so a command the
-pick starts cannot keep a dead pick's line open. The stored pid and start time
+lock file's descriptor is closed on exec, so a command the
+pick starts cannot keep a dead pick's line open; a fork that does not exec would
+inherit it, so a pick must not fork without exec. The stored pid and start time
 are never read back to decide anything.
 """
 
@@ -84,7 +85,7 @@ def try_lock(state: Path, line: str) -> int | None:
 
 
 def _views(ledger: Ledger) -> list[core.PickView]:
-    return [core.PickView(pick, tuple(ledger.lines(pick))) for pick in ledger.picks()]
+    return [core.PickView(pick, tuple(ledger.lines(pick)), len(ledger.rulings(pick))) for pick in ledger.picks()]
 
 
 @dataclass

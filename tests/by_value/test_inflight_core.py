@@ -31,7 +31,6 @@ class LockNameTests(unittest.TestCase):
         self.assertEqual(name, "repo%3Asomeone%2Fproject%2312.lock")
         self.assertNotIn("/", name)
         self.assertNotIn("#", name)
-        self.assertEqual(core.lock_path(LINE), f"locks/{name}")
 
     def test_two_lines_never_share_a_name(self):
         lines = ["repo:a-b/c#1", "repo:a/b-c#1", "repo:a_b/c#1", "repo:a/b_c#1", "repo:a/b.c#1", "repo:a/b#11", "repo:a/b#1"]
@@ -70,6 +69,10 @@ class StatusTests(unittest.TestCase):
 
     def test_a_ruling_frees_a_held_line(self):
         held = pick("p1", "started", ended("ejected"), "ruled")
+        self.assertEqual(self.status(False, held), core.FREE)
+
+    def test_a_ruling_file_frees_a_held_line(self):
+        held = core.PickView("p1", pick("p1", "started", ended("ejected")).lines, rulings=1)
         self.assertEqual(self.status(False, held), core.FREE)
 
     def test_a_pick_abandoned_does_not_hold_the_line(self):

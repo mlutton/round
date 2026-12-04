@@ -161,7 +161,7 @@ class HeldTests(Base):
             self.begin("second")
         self.assertEqual(self.ledger.picks(), ["first"])
         with self.ledger.write("ruling") as tx:
-            tx.append_state("first", {"state": "ruled"})
+            tx.write_ruling("first", {"decision": "accept"})
         self.assertEqual(line_report(self.ledger, self.state, LINE)[0], "free")
         self.begin("second").release()
 

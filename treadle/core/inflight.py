@@ -59,18 +59,13 @@ def lock_file_name(line: object) -> str | Refusal:
     return "".join(c if c in _SAFE else f"%{ord(c):02X}" for c in line) + LOCK_SUFFIX
 
 
-def lock_path(line: object) -> str | Refusal:
-    """The lock file's path inside the state folder."""
-    name = lock_file_name(line)
-    return name if isinstance(name, Refusal) else f"{LOCKS}/{name}"
-
-
 @dataclass(frozen=True)
 class PickView:
-    """One pick's state lines, as the ledger holds them (oldest first)."""
+    """One pick's state lines, as the ledger holds them (oldest first), and how many ruling files it has."""
 
     pick: str
     lines: tuple[Mapping, ...]
+    rulings: int = 0
 
 
 def _first(view: PickView) -> Mapping:
@@ -105,7 +100,7 @@ def is_held(line: str, views: Sequence[PickView], max_fixes: int = DEFAULT_MAX_F
     for view in picks_on_line(line, views):
         state = _last_state(view)
         ending = view.lines[-1].get("ending") if view.lines else None
-        if state == RULED:
+        if state == RULED or view.rulings:  # a ruling is a file in the ledger; a ruled line is also read
             held, fixes = False, 0
         elif state == ENDED:
             if ending in ENDINGS_THAT_HOLD:
