@@ -99,7 +99,7 @@ FRAME_ATTRIBUTES = frozenset(
 # The modules of the core itself: none may be read off another core module or imported as a name
 # from one, so a core module is never handed on as a value that carries what it imported.
 CORE_MODULE_NAMES = frozenset(path.stem for path in CORE.rglob("*.py") if path.stem != "__init__")
-WORLD_MODULES = WORLD_MODULES | CORE_MODULE_NAMES
+WORLD_MODULES = WORLD_MODULES | CORE_MODULE_NAMES  # extended: the core's own module names too
 
 # The dunders a core module may use, each with its reason. Every other name or attribute that
 # starts with `__` is refused (`__class__`, `__subclasses__`, `__globals__`, `__loader__`,
@@ -221,6 +221,8 @@ def _judge_imports(
                 if alias.name not in ALLOWED_NAMES[base]:
                     problems.append(f"line {node.lineno}: imports {full}, which is not on the allow-list")
             elif base == CORE_PACKAGE:
+                if alias.name not in CORE_MODULE_NAMES:
+                    problems.append(f"line {node.lineno}: imports {full}, which is not a module of the core")
                 from_core[alias.name] = full  # a core module
             elif _in_core(base):
                 if alias.name in table.get(base, set()):
@@ -273,7 +275,7 @@ def _judge_uses(
         elif isinstance(node, ast.arg) and node.arg in BUILTIN_NAMES and node.arg not in BUILTINS_ALLOWED:
             problems.append(f"{line} mentions {node.arg}, a built-in that is not on the allow-list")
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "type":
-            if len(node.args) != 1 or node.keywords:
+            if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
                 problems.append(f"{line} calls type with other than one argument")
         elif isinstance(node, ast.Attribute):
             own = isinstance(node.value, ast.Name) and node.value.id in ("self", "cls")
@@ -512,19 +514,24 @@ class TheCheckFails(unittest.TestCase):
 
     def test_a_module_imported_in_one_core_module_is_no_door_from_another(self):
         # Two modules: `a` imports (here, under names the check refuses to alias) what `b` then reaches.
-        a = "import json\nfrom treadle.core import ledger\nx = ledger.check_form\n"
-        table = {"treadle.core.a": imported_names(a)}
-        self.assertEqual(table["treadle.core.a"], {"json", "ledger"})
+        text = "import json\nfrom treadle.core import ledger\nx = ledger.check_form\n"
+        table = {"treadle.core.shapes": imported_names(text)}
+        self.assertEqual(table["treadle.core.shapes"], {"json", "ledger"})
         for source in (
-            "from treadle.core.a import json\n",
-            "from treadle.core.a import ledger\ndef f(): return ledger.json\n",
-            "from treadle.core import a\ndef f(p): return a.json.codecs.open(p)\n",
-            "from treadle.core import a\ndef f(): return a.ledger.json\n",
-            "import treadle.core.a\ndef f(): return treadle.core.a.ledger.json.codecs\n",
+            "from treadle.core.shapes import json\n",
+            "from treadle.core.shapes import ledger\ndef f(): return ledger.json\n",
+            "from treadle.core import shapes\ndef f(p): return shapes.json.codecs.open(p)\n",
+            "from treadle.core import shapes\ndef f(): return shapes.ledger.json\n",
+            "import treadle.core.shapes\ndef f(): return treadle.core.shapes.ledger.json.codecs\n",
         ):
             with self.subTest(source=source):
                 self.assertTrue(check_source(source, "treadle.core.b", table=table), source)
-        self.assertEqual(check_source("from treadle.core.a import x\n", "treadle.core.b", table=table), [])
+        self.assertEqual(check_source("from treadle.core.shapes import x\n", "treadle.core.b", table=table), [])
+
+    def test_a_name_that_is_not_a_core_module_fails(self):
+        self.fails("from treadle.core import os\nos.getcwd()", "not a module of the core")
+        self.fails("from . import os", "not a module of the core")
+        self.fails("def f(a): return type(*a)", "type with other than one argument")
 
     def test_an_import_in_a_class_or_any_scope_fails(self):
         for source in (
@@ -674,8 +681,8 @@ class TheCheckFails(unittest.TestCase):
             check_source("from ... import x\n", "treadle.core.m")
 
     def test_a_relative_import_is_judged_by_where_it_lands(self):
-        self.assertEqual(check_source("from . import x\n", "treadle.core", True), [])
-        self.assertEqual(check_source("from .. import core\n", "treadle.core.sub.m"), [])
+        self.assertEqual(check_source("from . import ledger\n", "treadle.core", True), [])
+        self.assertEqual(check_source("from .. import ledger\n", "treadle.core.sub.m"), [])
         self.assertEqual(len(check_source("from .. import shell\n", "treadle.core.m")), 1)
         self.assertEqual(len(check_source("from .. import place\n", "treadle.core.m")), 1)
 
