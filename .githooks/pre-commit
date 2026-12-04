@@ -1,0 +1,50 @@
+#!/bin/sh
+# Refuses a commit unless (a) the clone's user.email is a no-reply address and the author and
+# committer of this commit carry exactly it, and (b) the private-text scan passes on the staged
+# content of every added, copied, modified or renamed file (read from the index, not the working
+# folder; deletions are skipped). The scan is the program named by the git config key
+# treadle.privateScan, set per clone; with the key unset or not executable the commit is refused.
+# Switch on, once per clone:
+#   git config core.hooksPath .githooks
+#   git config treadle.privateScan <path to the private-text scan>
+# Not covered: git commit --no-verify, and commits made by rebase or cherry-pick.
+
+refuse() {
+    echo "commit refused: $1" >&2
+    exit 1
+}
+
+email=$(git config user.email)
+case "$email" in
+    ?*@users.noreply.github.com) ;;
+    *) refuse "user.email must be a GitHub no-reply address (ending @users.noreply.github.com)" ;;
+esac
+for who in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+    ident=$(git var "$who") || refuse "cannot read $who"
+    addr=${ident#*<}
+    addr=${addr%%>*}
+    [ "$addr" = "$email" ] || refuse "the ${who%_IDENT} email is not the clone's user.email"
+done
+
+scan=$(git config treadle.privateScan)
+if [ -z "$scan" ] || [ ! -f "$scan" ] || [ ! -x "$scan" ]; then
+    refuse "set git config treadle.privateScan to the private-text scan (an executable file)"
+fi
+
+list=$(git -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR) || refuse "cannot list the staged files"
+bad=0
+oldifs=$IFS
+IFS='
+'
+for path in $list; do
+    IFS=$oldifs
+    if ! git show ":$path" | "$scan" - >&2; then
+        echo "commit refused: the private-text scan failed on the staged content of: $path" >&2
+        bad=1
+    fi
+    IFS='
+'
+done
+IFS=$oldifs
+[ "$bad" -eq 0 ] || exit 1
+exit 0

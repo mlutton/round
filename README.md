@@ -28,11 +28,13 @@ python3 -m treadle validate item|outcome <file>
 It prints `valid` and exits 0 when the file has the shape, prints one line per
 problem and exits 1 when it does not, and exits 2 when the file cannot be read as JSON.
 
-Python 3.11 or later, standard library only. Tests:
+Python 3.11 or later, standard library only. Check:
 
 ```
-python3 -m unittest discover -s tests/by_value
+./checks/all.sh
 ```
+
+(The tests alone: `python3 -m unittest discover -s tests/by_value`.)
 
 Make a fresh Git place from an item's fixture and print its base commit (the version 0 item; it makes the fixture's commit in a temporary clone, then the place by init and a fetch):
 
@@ -68,3 +70,22 @@ one folder: the item (written once), an append-only file of state lines, the
 outcome (written once) and one file per ruling. Each write is one commit, made
 under a lock; a failed commit raises and the folder is put back to the last
 commit. Nothing is pushed. Only pointers and hashes belong in it, never source.
+
+## Checking a change
+
+Run `./checks/all.sh` before handing a change off. It is the one command, takes no arguments and runs from anywhere. It stops at the first failing stage and ends with `check: passed` or `check: failed: <stage>`. Its stages, each under a file-size limit, an address-space limit and a time budget:
+
+- `imports`: every module under `treadle/` imports, and every import written inside a function resolves.
+- `core`: the core has no effects (`tests/by_value/test_the_core_has_no_effects.py`).
+- `tests`: the whole suite, `python3 -m unittest discover -s tests/by_value`.
+
+Exit 0 means it passed, 1 that a stage failed, 2 that it could not run. The hosted job (`.github/workflows/check.yml`) runs the same file on Python 3.11 for every pull request.
+
+The commit hooks in `.githooks/` are switched on once per clone, with two lines:
+
+```
+git config core.hooksPath .githooks
+git config treadle.privateScan <path to the private-text scan>
+```
+
+They refuse a commit when `user.email` is not a GitHub no-reply address or the commit's author or committer differs from it, when the scan fails on the staged content of an added or changed file, or when it fails on the commit message. With `treadle.privateScan` unset, or not an executable file, every commit is refused. The hooks do not cover `git commit --no-verify`, nor commits made by rebase or cherry-pick, which do not run `pre-commit`.

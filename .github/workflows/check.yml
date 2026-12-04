@@ -1,0 +1,21 @@
+name: check
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: check (./checks/all.sh)
+    runs-on: ubuntu-latest
+    # Each stage of the check runs under its own 300 second budget (checks/all.sh); this limit ends
+    # a hang in the setup steps.
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # Treadle's stated minimum.
+          python-version: "3.11"
+      - name: Run the check
+        run: ./checks/all.sh
