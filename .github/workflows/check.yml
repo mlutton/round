@@ -8,9 +8,27 @@ permissions:
   contents: read
 
 jobs:
+  versions:
+    name: read checks/python-versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      list: ${{ steps.read.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: |
+          list=$(python3 -c 'import json; print(json.dumps(open("checks/python-versions").read().split()))')
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
   check:
     name: check (./checks/all.sh)
+    needs: versions
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(needs.versions.outputs.list) }}
     # Each stage of the check runs under its own 300 second budget (checks/all.sh); this limit ends
     # a hang in the setup steps.
     timeout-minutes: 10
@@ -18,7 +36,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          # Treadle's stated minimum.
-          python-version: "3.11"
+          python-version: ${{ matrix.python }}
       - name: Run the check
         run: ./checks/all.sh
+        env:
+          # This job is one version of the matrix; the others have their own jobs.
+          TREADLE_CHECK_ONE_PYTHON: "1"

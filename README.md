@@ -29,7 +29,7 @@ python3 -m treadle validate item|outcome <file>
 It prints `valid` and exits 0 when the file has the shape, prints one line per
 problem and exits 1 when it does not, and exits 2 when the file cannot be read as JSON.
 
-Python 3.11 or later, standard library only. Check:
+Python 3.12 or later, standard library only. The supported versions, 3.12, 3.13 and 3.14, are listed in `checks/python-versions`. Check:
 
 ```
 ./checks/all.sh
@@ -79,8 +79,11 @@ Run `./checks/all.sh` before handing a change off. It is the one command, takes 
 - `imports`: every module under `treadle/` imports, and every import written inside a function resolves.
 - `core`: the core has no effects (`tests/by_value/test_the_core_has_no_effects.py`).
 - `tests`: the whole suite, `python3 -m unittest discover -s tests/by_value`.
+- `tests on X.Y`: the whole suite again for each other version in `checks/python-versions`.
 
-Exit 0 means it passed, 1 that a stage failed, 2 that it could not run. The hosted job (`.github/workflows/check.yml`) runs the same file on Python 3.11 for every pull request.
+Every listed version must be installed: `pythonX.Y` on `PATH`, or one that `uv python find` finds (`uv python install X.Y`). A missing one ends the check with exit 2 before any stage. `PYTHON` names the interpreter for the first pass.
+
+Exit 0 means it passed, 1 that a stage failed, 2 that it could not run. The hosted job (`.github/workflows/check.yml`) runs the same file for every pull request, in one job per listed version, each running only its own (`TREADLE_CHECK_ONE_PYTHON=1`).
 
 The commit hooks in `.githooks/` are switched on once per clone, with two lines:
 
