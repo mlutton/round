@@ -51,7 +51,7 @@ A decision goes in `treadle/core/`: a plain function on values that returns a va
 
 What the check does not claim: it judges what a core module imports and names, not what its code does with an object it is handed. A core function given a `Path` that calls `path.read_text()`, or given a callable or hook that runs a command, passes. A reviewer looks for exactly that: a core function that calls a method on a handed-in object whose result depends on the world (the disk, a process, the clock, the environment, a lock), or that hands such an object on. The shell hands the core values and plans, never an object that reaches the world. The check does close the routes through the standard library, a core module's own imports, built-ins not on its list, imports below the top of a module or renamed, underscore and frame attributes, `match` class patterns and `treadle` chains that leave the core.
 
-Outside the layout: `treadle/place.py` is the one flat module not yet moved into it. `treadle/__init__.py` and `treadle/__main__.py` sit at the package root; `__main__` is the command line and is not checked.
+Every module is in the layout. Only `treadle/__init__.py` and `treadle/__main__.py` sit at the package root; `__main__` is the command line and is not checked.
 
 ## The ledger
 

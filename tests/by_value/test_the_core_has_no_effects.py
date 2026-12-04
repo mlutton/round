@@ -128,7 +128,9 @@ BUILTINS_ALLOWED = frozenset(
         "tuple", "type",
     }
 )  # fmt: skip
-BUILTIN_NAMES = frozenset(dir(builtins))
+# `license`, `credits`, `copyright`, `help`, `exit` and `quit` are added by the `site` module, so they are
+# absent from `dir(builtins)` under `python3 -S`; they are listed here so the check holds either way.
+BUILTIN_NAMES = frozenset(dir(builtins)) | {"license", "credits", "copyright", "help", "exit", "quit"}
 
 
 def dotted_of(path: Path) -> tuple[str, bool]:
@@ -262,6 +264,11 @@ def _judge_uses(
         if isinstance(node, ast.Name):
             if node.id in BUILTIN_NAMES and node.id not in BUILTINS_ALLOWED:
                 problems.append(f"{line} mentions {node.id}, a built-in that is not on the allow-list")
+            elif node.id == "type":
+                parent = parents.get(node)
+                called = isinstance(parent, ast.Call) and parent.func is node
+                if not (called and len(parent.args) == 1 and not parent.keywords and not isinstance(parent.args[0], ast.Starred)):
+                    problems.append(f"{line} uses type other than as type(x) with one argument")
             elif node.id.startswith("__") and node.id not in DUNDER_EXCEPTIONS:
                 problems.append(f"{line} mentions {node.id}; a name that starts with __ is refused")
             elif node.id in bound or node.id == ROOT_PACKAGE:
@@ -274,9 +281,6 @@ def _judge_uses(
                     problems.append(f"{line} reads {parent.attr}, which the core module {node.id} imported itself")
         elif isinstance(node, ast.arg) and node.arg in BUILTIN_NAMES and node.arg not in BUILTINS_ALLOWED:
             problems.append(f"{line} mentions {node.arg}, a built-in that is not on the allow-list")
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "type":
-            if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
-                problems.append(f"{line} calls type with other than one argument")
         elif isinstance(node, ast.Attribute):
             own = isinstance(node.value, ast.Name) and node.value.id in ("self", "cls")
             _judge_attribute(node.attr, own, line, problems)
@@ -531,7 +535,7 @@ class TheCheckFails(unittest.TestCase):
     def test_a_name_that_is_not_a_core_module_fails(self):
         self.fails("from treadle.core import os\nos.getcwd()", "not a module of the core")
         self.fails("from . import os", "not a module of the core")
-        self.fails("def f(a): return type(*a)", "type with other than one argument")
+        self.fails("def f(a): return type(*a)", "type other than as type(x)")
 
     def test_an_import_in_a_class_or_any_scope_fails(self):
         for source in (
@@ -564,7 +568,9 @@ class TheCheckFails(unittest.TestCase):
             with self.subTest(name=name):
                 self.fails(f"def f(): return {name}", "built-in")
         self.fails("def f(license): pass", "built-in")
-        self.fails("X = type('X', (), {})", "type with other than one argument")
+        for source in ("X = type('X', (), {})", "t = type", "type(type)(1)", "def f(a): return type(*a)", "f(type)", "type(x=1)"):
+            with self.subTest(source=source):
+                self.fails(source, "type other than as type(x)")
         self.assertEqual(self.problems("def f(x): return type(x).__name__, len(x), isinstance(x, str)\n"), [])
 
     def test_the_allowed_built_ins_are_built_ins(self):
