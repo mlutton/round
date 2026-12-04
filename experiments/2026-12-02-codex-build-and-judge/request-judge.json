@@ -1,0 +1,45 @@
+{
+  "format_version": 1,
+  "request_id": "trial-20261202-codex-judge-1",
+  "records_location": "<trial>/records",
+  "thread": "capacity-mode",
+  "round": 1,
+  "kind": "judge",
+  "time_limit_seconds": 600,
+  "executor": {
+    "name": "codex",
+    "settings": {
+      "model": "gpt-6-luna",
+      "effort": "low"
+    }
+  },
+  "instruction": "Task: judge, without changing anything, whether the code in this folder meets the cases below.\n\nAsk that was given to the builder: in `controller_mode` in `capacity.py`, classify a filesystem name. `cgroup2fs` means `unified`, `cgroupfs` means `legacy`, any other name means `unknown`; trailing newlines are ignored.\n\nCases:\n- unified: the captured name is in `host-filesystem.txt` (cgroup2fs); `controller_mode` given that file's text returns `unified`.\n- legacy: given `cgroupfs` and a trailing newline, it returns `legacy`.\n- unknown: given `tmpfs`, it returns `unknown`.\n\nDo not change, create or delete any file in this folder. You may read files and run commands that only read. Say for each case whether it is met, not met or cannot tell, and how you know.\n\nThe role file and the model file are provided as references (their paths are in the notice below). Read them first.\n",
+  "instruction_hash": "2bd43aed09c8b6e6b95b0f1b45093fbc2816a4217fbb418f90bf6fe11db9e149",
+  "references": [
+    {
+      "name": "roles-judge-what-a-judge-does",
+      "path": "<trial>/cabinet/roles/judge/what-a-judge-does.md",
+      "hash": "91f483565ee04dcfeffa6d8c3d357c15ae35231ea60e32235bfed833ae1e32e1",
+      "size": 328,
+      "hash_source": "caller"
+    },
+    {
+      "name": "roles-judge-how-to-hand-back",
+      "path": "<trial>/cabinet/roles/judge/how-to-hand-back.md",
+      "hash": "33cd552c226b31a72a32add465c99455462bb9ed8c879db43bb4305ffb8c0b34",
+      "size": 240,
+      "hash_source": "caller"
+    },
+    {
+      "name": "models-codex-wording",
+      "path": "<trial>/cabinet/models/codex/wording.md",
+      "hash": "caf4535a4974dd45cf209b12494660f45d6de26fe390a1da9022d81569b520b4",
+      "size": 345,
+      "hash_source": "caller"
+    }
+  ],
+  "statement_location": "<trial>/statement-judge.json",
+  "place": "<trial>/place-judge",
+  "changes_to_place": "not",
+  "network": "off"
+}

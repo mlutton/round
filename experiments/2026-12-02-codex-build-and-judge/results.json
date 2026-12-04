@@ -1,0 +1,727 @@
+{
+ "build": {
+  "request_id": "trial-20261202-codex-build-1",
+  "kind": "build",
+  "record_version": 12,
+  "receipt": {
+   "ending.ending": {
+    "state": "value",
+    "value": "ended_by_itself"
+   },
+   "ending.reason": {
+    "state": "none"
+   },
+   "ending.failed_step": {
+    "state": "none"
+   },
+   "ending.reason_text": {
+    "state": "none"
+   },
+   "ending.receipt_id": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "ending.everything_stopped": {
+    "state": "value",
+    "value": true
+   },
+   "execution.execution_version": {
+    "state": "value",
+    "value": "0.0.1"
+   },
+   "execution.host": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "execution.started_at": {
+    "state": "value",
+    "value": "2026-12-03T05:41:03.418+00:00"
+   },
+   "execution.ended_at": {
+    "state": "value",
+    "value": "2026-12-03T05:41:22.667+00:00"
+   },
+   "execution.observed_runtime": {
+    "state": "not built"
+   },
+   "execution.duration_gates_seconds": {
+    "state": "value",
+    "value": 3.7520076148211956e-06
+   },
+   "execution.duration_opening_freeze_seconds": {
+    "state": "value",
+    "value": 0.004049351991852745
+   },
+   "execution.duration_executor_seconds": {
+    "state": "value",
+    "value": 19.249136292986805
+   },
+   "execution.duration_closing_freeze_seconds": {
+    "state": "value",
+    "value": 0.03656758400029503
+   },
+   "execution.duration_delivery_seconds": {
+    "state": "not built"
+   },
+   "execution.input_hash": {
+    "state": "value",
+    "value": "43dcc66cb2a4976652cff4d5ea32aa5111c74a533ce644dad156383352b91fbc"
+   },
+   "execution.reference_hashes": {
+    "state": "value",
+    "value": {
+     "models-codex-wording": "caf4535a4974dd45cf209b12494660f45d6de26fe390a1da9022d81569b520b4",
+     "roles-builder-how-to-hand-back": "055795b219e12e4a85c425d2408a5b8f636cfaf185e2d5837620b62677872807",
+     "roles-builder-what-a-builder-does": "9f1b28770415806ffc4d50091d7e565bd733ea25c27d173904f617eca5e38011",
+     "roles-builder-when-the-premise-is-wrong": "5b2f70a0a8352cbc61fb16ad20ec89b6aabff8cab97ca0e3e7788faa2d38780d"
+    }
+   },
+   "execution.fingerprint_before": {
+    "state": "value",
+    "value": "33e782d19ee447b00bde4057a9f9a3899b4f724e"
+   },
+   "execution.fingerprint_after": {
+    "state": "value",
+    "value": "5f2161805150f88a0a1895e22ff8c8b184e1c2df"
+   },
+   "execution.changed_nothing": {
+    "state": "value",
+    "value": false
+   },
+   "execution.files_added": {
+    "state": "value",
+    "value": 0
+   },
+   "execution.files_changed": {
+    "state": "value",
+    "value": 1
+   },
+   "execution.files_deleted": {
+    "state": "value",
+    "value": 0
+   },
+   "execution.files_list_kept_file": {
+    "state": "not built"
+   },
+   "execution.delivered": {
+    "state": "not built"
+   },
+   "execution.delivery_branch": {
+    "state": "not built"
+   },
+   "execution.delivery_branch_reason": {
+    "state": "not built"
+   },
+   "execution.exit_code": {
+    "state": "value",
+    "value": 0
+   },
+   "execution.signal": {
+    "state": "cannot tell"
+   },
+   "execution.peak_memory_bytes": {
+    "state": "not built"
+   },
+   "execution.processor_time_seconds": {
+    "state": "not built"
+   },
+   "execution.session_file_kept_at": {
+    "state": "value",
+    "value": "(path withheld) hash 0b2c70a84e5392dde24512636805efd5fb61c1ead4d8bf978d72e4788d299688"
+   },
+   "execution.standard_output_kept": {
+    "state": "value",
+    "value": "(path withheld) hash 576ed84973747b0fdda696bfb758fe96b9b37a72793dbd7e8a842d59ba0a157e"
+   },
+   "execution.standard_error_kept": {
+    "state": "value",
+    "value": "(path withheld) hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   },
+   "execution.final_message_kept": {
+    "state": "value",
+    "value": "(path withheld) hash e12f44641885613509be79682bfaf392b98fc9dcd1c851191001a5c67f1e617c"
+   },
+   "execution.instruction_sent_kept": {
+    "state": "value",
+    "value": "(path withheld) hash ba0b75963ad8b7176806c8a6c3ddb22ea4d23834527c89561273c540ac853823"
+   },
+   "execution.instruction_statement_file_kept": {
+    "state": "none"
+   },
+   "execution.setup_sent_kept": {
+    "state": "value",
+    "value": "(path withheld) hash dcabd3c632d5ce3b04407778899e3e28853722d42a4cb159e00228258eb79188"
+   },
+   "execution.setup_standard_output_kept": {
+    "state": "value",
+    "value": "(path withheld) hash a4793bd397a2d140513fe14b827a097ff4f89bedd38a3820d8abcec35254f246"
+   },
+   "execution.setup_standard_error_kept": {
+    "state": "value",
+    "value": "(path withheld) hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   },
+   "execution.setup_final_message_kept": {
+    "state": "value",
+    "value": "(path withheld) hash e0e1472a98e0e69f70699a88d824d2048f7ee1bc6d1f69c7316fdc098aa586b6"
+   },
+   "execution.closing_sent_kept": {
+    "state": "value",
+    "value": "(path withheld) hash bdf2a92a7faaa5f48efd125effa7460339fe0255290ccea46a8df6e1f3f09095"
+   },
+   "execution.closing_standard_output_kept": {
+    "state": "value",
+    "value": "(path withheld) hash f6ebbe26362ff73a97ca1b6286c52e93d9b72b183b5ff4d38db7e1f9ac98214b"
+   },
+   "execution.closing_standard_error_kept": {
+    "state": "value",
+    "value": "(path withheld) hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   },
+   "execution.closing_final_message_kept": {
+    "state": "value",
+    "value": "(path withheld) hash c0bba119ca3b845daf309e21b8a3b7cb915e15cff7c445b8644a5b8d836eaf58"
+   },
+   "execution.statement_asked_by": {
+    "state": "value",
+    "value": "closing_call"
+   },
+   "execution.setup_part": {
+    "state": "value",
+    "value": {
+     "asked": true,
+     "reason": null,
+     "ended": "by_itself",
+     "answer": "right_shape",
+     "seconds": 14.193275794998044,
+     "checks": {
+      "run_command": "passed",
+      "read_reference": "passed",
+      "write_file": "passed"
+     }
+    }
+   },
+   "execution.instruction_part": {
+    "state": "value",
+    "value": {
+     "asked": true,
+     "reason": null,
+     "ended": "by_itself",
+     "answer": "answered",
+     "seconds": 19.249136292986805
+    }
+   },
+   "execution.closing_part": {
+    "state": "value",
+    "value": {
+     "asked": true,
+     "reason": null,
+     "ended": "by_itself",
+     "answer": "right_shape",
+     "seconds": 6.571088961005444
+    }
+   },
+   "execution.anomalies": {
+    "state": "none"
+   },
+   "execution.teardown_failure": {
+    "state": "none"
+   },
+   "execution.stop_reason": {
+    "state": "none"
+   },
+   "execution.stop_asker": {
+    "state": "none"
+   },
+   "execution.setup_questions_version": {
+    "state": "value",
+    "value": "095ce307a163"
+   },
+   "execution.closing_questions_version": {
+    "state": "value",
+    "value": "d87157b4856e"
+   },
+   "execution.setup_tokens_in": {
+    "state": "value",
+    "value": 61119
+   },
+   "execution.instruction_tokens_in": {
+    "state": "value",
+    "value": 131328
+   },
+   "execution.closing_tokens_in": {
+    "state": "value",
+    "value": 23202
+   },
+   "execution.framework_tokens_in": {
+    "state": "value",
+    "value": 84321
+   },
+   "execution.setup_tokens_out": {
+    "state": "value",
+    "value": 514
+   },
+   "execution.instruction_tokens_out": {
+    "state": "value",
+    "value": 780
+   },
+   "execution.closing_tokens_out": {
+    "state": "value",
+    "value": 232
+   },
+   "execution.framework_tokens_out": {
+    "state": "value",
+    "value": 746
+   },
+   "execution.setup_tokens_cached": {
+    "state": "value",
+    "value": 53120
+   },
+   "execution.instruction_tokens_cached": {
+    "state": "value",
+    "value": 123520
+   },
+   "execution.closing_tokens_cached": {
+    "state": "value",
+    "value": 22272
+   },
+   "execution.framework_tokens_cached": {
+    "state": "value",
+    "value": 75392
+   },
+   "executor_driver.executor_driver_name": {
+    "state": "value",
+    "value": "codex"
+   },
+   "executor_driver.executor_driver_version": {
+    "state": "value",
+    "value": "1"
+   },
+   "executor_driver.tool_version": {
+    "state": "value",
+    "value": "0.172.0"
+   },
+   "executor_driver.model": {
+    "state": "value",
+    "value": "gpt-6-luna"
+   },
+   "executor_driver.effort": {
+    "state": "value",
+    "value": "low"
+   },
+   "executor_driver.tokens_in": {
+    "state": "value",
+    "value": 215649
+   },
+   "executor_driver.tokens_out": {
+    "state": "value",
+    "value": 1526
+   },
+   "executor_driver.tokens_cached": {
+    "state": "value",
+    "value": 198912
+   },
+   "executor_driver.activity": {
+    "state": "value",
+    "value": 8
+   },
+   "executor_driver.session_id": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "executor_driver.refused_actions": {
+    "state": "cannot tell"
+   },
+   "executor_driver.quota_level": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "executor_driver.vendor_limit_reached": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "executor_driver.vendor_limit_reset": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "executor_driver.tool_made_own_commits": {
+    "state": "value",
+    "value": false
+   },
+   "executor_driver.load_lists_differ": {
+    "state": "cannot tell"
+   },
+   "executor_driver.load_lists_kept_file": {
+    "state": "cannot tell"
+   },
+   "executor_driver.changed_self_loaded_file": {
+    "state": "cannot tell"
+   },
+   "executor_driver.waiting_question": {
+    "state": "none"
+   },
+   "executor.statement_state": {
+    "state": "value",
+    "value": "right_shape"
+   },
+   "executor.statement_hash": {
+    "state": "value",
+    "value": "c0bba119ca3b845daf309e21b8a3b7cb915e15cff7c445b8644a5b8d836eaf58"
+   },
+   "executor.statement_location": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "executor.claim": {
+    "state": "value",
+    "value": "done"
+   }
+  }
+ },
+ "judge": {
+  "request_id": "trial-20261202-codex-judge-1",
+  "kind": "judge",
+  "record_version": 12,
+  "receipt": {
+   "ending.ending": {
+    "state": "value",
+    "value": "ended_by_itself"
+   },
+   "ending.reason": {
+    "state": "none"
+   },
+   "ending.failed_step": {
+    "state": "none"
+   },
+   "ending.reason_text": {
+    "state": "none"
+   },
+   "ending.receipt_id": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "ending.everything_stopped": {
+    "state": "value",
+    "value": true
+   },
+   "execution.execution_version": {
+    "state": "value",
+    "value": "0.0.1"
+   },
+   "execution.host": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "execution.started_at": {
+    "state": "value",
+    "value": "2026-12-03T05:42:15.814+00:00"
+   },
+   "execution.ended_at": {
+    "state": "value",
+    "value": "2026-12-03T05:42:31.570+00:00"
+   },
+   "execution.observed_runtime": {
+    "state": "not built"
+   },
+   "execution.duration_gates_seconds": {
+    "state": "value",
+    "value": 3.487002686597407e-06
+   },
+   "execution.duration_opening_freeze_seconds": {
+    "state": "value",
+    "value": 0.006544151998241432
+   },
+   "execution.duration_executor_seconds": {
+    "state": "value",
+    "value": 15.756501247000415
+   },
+   "execution.duration_closing_freeze_seconds": {
+    "state": "value",
+    "value": 0.04192356100247707
+   },
+   "execution.duration_delivery_seconds": {
+    "state": "not built"
+   },
+   "execution.input_hash": {
+    "state": "value",
+    "value": "b00b37319f20b3919768134019f8ae4316cb457c3c98b322d7be04edeec0715c"
+   },
+   "execution.reference_hashes": {
+    "state": "value",
+    "value": {
+     "roles-judge-what-a-judge-does": "91f483565ee04dcfeffa6d8c3d357c15ae35231ea60e32235bfed833ae1e32e1",
+     "roles-judge-how-to-hand-back": "33cd552c226b31a72a32add465c99455462bb9ed8c879db43bb4305ffb8c0b34",
+     "models-codex-wording": "caf4535a4974dd45cf209b12494660f45d6de26fe390a1da9022d81569b520b4"
+    }
+   },
+   "execution.fingerprint_before": {
+    "state": "value",
+    "value": "5f2161805150f88a0a1895e22ff8c8b184e1c2df"
+   },
+   "execution.fingerprint_after": {
+    "state": "value",
+    "value": "5f2161805150f88a0a1895e22ff8c8b184e1c2df"
+   },
+   "execution.changed_nothing": {
+    "state": "value",
+    "value": true
+   },
+   "execution.files_added": {
+    "state": "value",
+    "value": 0
+   },
+   "execution.files_changed": {
+    "state": "value",
+    "value": 0
+   },
+   "execution.files_deleted": {
+    "state": "value",
+    "value": 0
+   },
+   "execution.files_list_kept_file": {
+    "state": "not built"
+   },
+   "execution.delivered": {
+    "state": "not built"
+   },
+   "execution.delivery_branch": {
+    "state": "not built"
+   },
+   "execution.delivery_branch_reason": {
+    "state": "not built"
+   },
+   "execution.exit_code": {
+    "state": "value",
+    "value": 0
+   },
+   "execution.signal": {
+    "state": "cannot tell"
+   },
+   "execution.peak_memory_bytes": {
+    "state": "not built"
+   },
+   "execution.processor_time_seconds": {
+    "state": "not built"
+   },
+   "execution.session_file_kept_at": {
+    "state": "value",
+    "value": "(path withheld) hash dcad445d6d2e312a3ac9c9e6a427aea2185fd567f1333fbe0700451fe1db1c37"
+   },
+   "execution.standard_output_kept": {
+    "state": "value",
+    "value": "(path withheld) hash 5a6ccceab206a4348e331646b9c429d082b4d9fb30c56acb337c3eecc2595447"
+   },
+   "execution.standard_error_kept": {
+    "state": "value",
+    "value": "(path withheld) hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+   },
+   "execution.final_message_kept": {
+    "state": "value",
+    "value": "(path withheld) hash 5ebcc9473aa84d97612e05cef2dfe819c73e47a5f6b7469e362aa82d739d7db2"
+   },
+   "execution.instruction_sent_kept": {
+    "state": "none"
+   },
+   "execution.instruction_statement_file_kept": {
+    "state": "none"
+   },
+   "execution.setup_sent_kept": {
+    "state": "none"
+   },
+   "execution.setup_standard_output_kept": {
+    "state": "none"
+   },
+   "execution.setup_standard_error_kept": {
+    "state": "none"
+   },
+   "execution.setup_final_message_kept": {
+    "state": "none"
+   },
+   "execution.closing_sent_kept": {
+    "state": "none"
+   },
+   "execution.closing_standard_output_kept": {
+    "state": "none"
+   },
+   "execution.closing_standard_error_kept": {
+    "state": "none"
+   },
+   "execution.closing_final_message_kept": {
+    "state": "none"
+   },
+   "execution.statement_asked_by": {
+    "state": "value",
+    "value": "single_call"
+   },
+   "execution.setup_part": {
+    "state": "value",
+    "value": {
+     "asked": false,
+     "reason": "kind_without_setup_call",
+     "ended": null,
+     "answer": "no_answer",
+     "seconds": null
+    }
+   },
+   "execution.instruction_part": {
+    "state": "value",
+    "value": {
+     "asked": true,
+     "reason": null,
+     "ended": "by_itself",
+     "answer": "answered",
+     "seconds": 15.756501247000415
+    }
+   },
+   "execution.closing_part": {
+    "state": "value",
+    "value": {
+     "asked": false,
+     "reason": "kind_without_closing_call",
+     "ended": null,
+     "answer": "no_answer",
+     "seconds": null
+    }
+   },
+   "execution.anomalies": {
+    "state": "none"
+   },
+   "execution.teardown_failure": {
+    "state": "none"
+   },
+   "execution.stop_reason": {
+    "state": "none"
+   },
+   "execution.stop_asker": {
+    "state": "none"
+   },
+   "execution.setup_questions_version": {
+    "state": "none"
+   },
+   "execution.closing_questions_version": {
+    "state": "none"
+   },
+   "execution.setup_tokens_in": {
+    "state": "none"
+   },
+   "execution.instruction_tokens_in": {
+    "state": "none"
+   },
+   "execution.closing_tokens_in": {
+    "state": "none"
+   },
+   "execution.framework_tokens_in": {
+    "state": "none"
+   },
+   "execution.setup_tokens_out": {
+    "state": "none"
+   },
+   "execution.instruction_tokens_out": {
+    "state": "none"
+   },
+   "execution.closing_tokens_out": {
+    "state": "none"
+   },
+   "execution.framework_tokens_out": {
+    "state": "none"
+   },
+   "execution.setup_tokens_cached": {
+    "state": "none"
+   },
+   "execution.instruction_tokens_cached": {
+    "state": "none"
+   },
+   "execution.closing_tokens_cached": {
+    "state": "none"
+   },
+   "execution.framework_tokens_cached": {
+    "state": "none"
+   },
+   "executor_driver.executor_driver_name": {
+    "state": "value",
+    "value": "codex"
+   },
+   "executor_driver.executor_driver_version": {
+    "state": "value",
+    "value": "1"
+   },
+   "executor_driver.tool_version": {
+    "state": "value",
+    "value": "0.172.0"
+   },
+   "executor_driver.model": {
+    "state": "value",
+    "value": "gpt-6-luna"
+   },
+   "executor_driver.effort": {
+    "state": "value",
+    "value": "low"
+   },
+   "executor_driver.tokens_in": {
+    "state": "value",
+    "value": 62060
+   },
+   "executor_driver.tokens_out": {
+    "state": "value",
+    "value": 571
+   },
+   "executor_driver.tokens_cached": {
+    "state": "value",
+    "value": 57216
+   },
+   "executor_driver.activity": {
+    "state": "value",
+    "value": 5
+   },
+   "executor_driver.session_id": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "executor_driver.refused_actions": {
+    "state": "cannot tell"
+   },
+   "executor_driver.quota_level": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "executor_driver.vendor_limit_reached": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "executor_driver.vendor_limit_reset": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "executor_driver.tool_made_own_commits": {
+    "state": "value",
+    "value": false
+   },
+   "executor_driver.load_lists_differ": {
+    "state": "cannot tell"
+   },
+   "executor_driver.load_lists_kept_file": {
+    "state": "cannot tell"
+   },
+   "executor_driver.changed_self_loaded_file": {
+    "state": "cannot tell"
+   },
+   "executor_driver.waiting_question": {
+    "state": "none"
+   },
+   "executor.statement_state": {
+    "state": "value",
+    "value": "right_shape"
+   },
+   "executor.statement_hash": {
+    "state": "value",
+    "value": "5ebcc9473aa84d97612e05cef2dfe819c73e47a5f6b7469e362aa82d739d7db2"
+   },
+   "executor.statement_location": {
+    "state": "value",
+    "value": "(value withheld)"
+   },
+   "executor.claim": {
+    "state": "value",
+    "value": "done"
+   }
+  }
+ }
+}
