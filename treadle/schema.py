@@ -170,14 +170,17 @@ def _check_exactly_one_of(
     value: Mapping[str, Any], listed: list[str], names: list[str], prefix: str, where: str, out: list[str]
 ) -> None:
     unknown = [name for name in listed if name not in names]
-    if len(listed) < 2 or unknown:
-        raise ValueError(f"the shape's exactly_one_of at {where or 'the top'} needs two or more fields of the object: {listed}")
-    named = ", ".join(prefix + name for name in listed)
+    here = where or "the top"
+    if unknown:
+        raise ValueError(f"the shape's exactly_one_of at {here} names {unknown}, which are not fields of the object")
+    if len(listed) < 2:
+        raise ValueError(f"the shape's exactly_one_of at {here} needs two or more fields, and has {listed}")
+    listed_names = ", ".join(prefix + name for name in listed)
     held = [name for name in listed if value.get(name) is not None]
     if not held:
-        out.append(f"exactly one of {named} must be set, and none is")
+        out.append(f"exactly one of {listed_names} must be set, and none is")
     elif len(held) > 1:
-        out.append(f"exactly one of {named} must be set, and {', '.join(prefix + name for name in held)} are all set")
+        out.append(f"exactly one of {listed_names} must be set, and {', '.join(prefix + name for name in held)} are all set")
 
 
 def judge(document: object, schema: Mapping[str, Any]) -> list[str]:

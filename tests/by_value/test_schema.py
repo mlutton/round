@@ -311,10 +311,11 @@ class ExactlyOneOf(unittest.TestCase):
         )
 
     def test_a_faulty_shape_raises(self):
-        for listed in (["fixture"], ["fixture", "nope"], []):
+        table = [(["fixture"], "needs two or more"), (["fixture", "nope"], "'nope'"), ([], "needs two or more")]
+        for listed, said in table:
             with self.subTest(listed=listed):
                 shape = {**self.SHAPE, "rules": [{"exactly_one_of": listed}]}
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, said):
                     schema.judge({"fixture": None, "repository": None, "earlier": None, "other": 1}, shape)
 
     def test_the_other_rule_still_works_beside_it(self):
