@@ -94,6 +94,14 @@ def open_failure(path: str, errno_name: str | None, why: str) -> Refusal:
     return _refuse(FAILED, "cannot_open", f"{path} could not be opened: {why}")
 
 
+LOCK_HELD_ERRNOS = frozenset({"EWOULDBLOCK", "EAGAIN", "EACCES"})  # what flock says when another holds the lock
+
+
+def lock_is_held(errno_name: str | None) -> bool:
+    """Does this failure of a no-wait lock mean another holds it, as against the lock failing for some other cause?"""
+    return errno_name in LOCK_HELD_ERRNOS
+
+
 def failure(code: str, name: str, what: str, why: object) -> Refusal:
     """An effect that failed on a name: for example `failure("not_removed", name, "removed", error)`."""
     return _refuse(FAILED, code, f"{name} could not be {what}: {why}")
@@ -142,11 +150,11 @@ def plan_entry(
     if kind != FOLDER:
         return "unlink"
     if device != root_device:
-        return _refuse(UNSAFE, "other_device", "a folder on another device is inside the place; it is not entered")
+        return _refuse(UNSAFE, "other_device", "a folder on another device is under the state folder; it is not entered")
     if mount_id is None or root_mount_id is None:
-        return _refuse(UNSAFE, "mount_unknown", "the mount of a folder inside the place could not be read; it is not entered")
+        return _refuse(UNSAFE, "mount_unknown", "the mount of a folder under the state folder could not be read; it is not entered")
     if mount_id != root_mount_id:
-        return _refuse(UNSAFE, "other_mount", "a folder on another mount is inside the place; it is not entered")
+        return _refuse(UNSAFE, "other_mount", "a folder on another mount is under the state folder; it is not entered")
     return "descend"
 
 

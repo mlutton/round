@@ -344,6 +344,180 @@ class MountTests(Base):
         self.assertVictimUntouched()
 
 
+class MakeChildSwapTests(Base):
+    def test_a_link_put_in_between_the_look_and_the_make_is_refused_and_not_reported_as_made(self):
+        clones = self.open_state().descend("clones")
+        real_mkdir = os.mkdir
+
+        def plant_link_then_make(name, *args, **kwargs):
+            if name == "x.git":
+                (self.state / "clones" / "x.git").symlink_to(self.victim)
+            return real_mkdir(name, *args, **kwargs)  # fails: the name is there now
+
+        with mock.patch.object(helper.os, "mkdir", plant_link_then_make):
+            refusal = self.refusal(clones.make_child, "x.git")
+        self.assertEqual(refusal.code, "not_a_folder")
+        self.assertVictimUntouched()
+
+    def test_a_folder_another_process_made_in_between_is_accepted(self):
+        clones = self.open_state().descend("clones")
+        real_mkdir = os.mkdir
+
+        def other_makes_first(name, *args, **kwargs):
+            if name == "x.git":
+                real_mkdir(self.state / "clones" / "x.git")
+            return real_mkdir(name, *args, **kwargs)
+
+        with mock.patch.object(helper.os, "mkdir", other_makes_first):
+            self.assertTrue(clones.make_child("x.git"))  # it was missing when looked at; the folder is real
+        self.assertEqual(clones.kind("x.git"), "folder")
+
+
+class ReferenceMountTests(Base):
+    """The state folder's own device and mount are the reference for every folder under it."""
+
+    @staticmethod
+    def is_places(fd):
+        return os.readlink(f"/proc/self/fd/{fd}").endswith("/state/places")
+
+    def test_a_top_level_folder_on_another_mount_is_refused_when_opened(self):
+        (self.state / "places").mkdir()
+        real = helper.mount_id
+        with mock.patch.object(helper, "mount_id", lambda fd: real(fd) + 1 if self.is_places(fd) else real(fd)):
+            refusal = self.refusal(self.open_state().descend, "places")
+        self.assertEqual((refusal.kind, refusal.code), ("unsafe", "other_mount"))
+
+    def test_a_top_level_folder_with_an_unreadable_mount_is_refused(self):
+        (self.state / "places").mkdir()
+        real = helper.mount_id
+        with mock.patch.object(helper, "mount_id", lambda fd: None if self.is_places(fd) else real(fd)):
+            self.assertEqual(self.refusal(self.open_state().descend, "places").code, "mount_unknown")
+
+    def test_a_top_level_folder_on_another_device_is_refused(self):
+        (self.state / "places").mkdir()
+        real = helper.identity
+        with mock.patch.object(helper, "identity", lambda fd: (real(fd)[0] + 1, real(fd)[1]) if self.is_places(fd) else real(fd)):
+            self.assertEqual(self.refusal(self.open_state().descend, "places").code, "other_device")
+
+    def test_a_folder_below_a_top_level_one_is_judged_against_the_state_folder_too(self):
+        (self.state / "clones" / "repo").mkdir(parents=True)
+        real = helper.mount_id
+        with mock.patch.object(helper, "mount_id", lambda fd: real(fd) + 1 if os.readlink(f"/proc/self/fd/{fd}").endswith("/clones/repo") else real(fd)):
+            self.assertEqual(self.refusal(self.open_state().descend, "clones", "repo").code, "other_mount")
+
+    def test_a_real_bind_mount_at_places_is_not_opened_or_swept(self):
+        if not shutil.which("unshare") or subprocess.run(["unshare", "-r", "-m", "true"], capture_output=True).returncode != 0:
+            self.skipTest("no user and mount namespace here")
+        (self.victim / "p1").mkdir()
+        (self.state / "places").mkdir()
+        script = (
+            "import subprocess, sys\n"
+            "from pathlib import Path\n"
+            "from treadle.shell import place, state_folder\n"
+            "state, victim = Path(sys.argv[1]), Path(sys.argv[2])\n"
+            "if subprocess.run(['mount', '--bind', str(victim), str(state / 'places')]).returncode: sys.exit(77)\n"
+            "try:\n    place.sweep(state, keep=())\nexcept place.PlaceError as error:\n    print(error.refusal.code, error)\n"
+            "else:\n    sys.exit(3)\n"
+        )
+        done = subprocess.run(
+            ["unshare", "-r", "-m", sys.executable, "-c", script, str(self.state), str(self.victim)],
+            cwd=ROOT, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)),
+        )
+        if done.returncode == 77:
+            self.skipTest("mount is not allowed here")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("other_mount", done.stdout)
+        self.assertTrue((self.victim / "p1").is_dir())  # the mount's source was not swept
+
+
+class OpenAtTests(Base):
+    def test_a_link_at_a_middle_part_of_the_path_is_not_followed(self):
+        (self.victim / "inner" / "deep").mkdir()
+        (self.state / "a").symlink_to(self.victim)
+        refusal = self.refusal(Folder.open_at, self.state / "a" / "inner" / "deep")
+        self.assertEqual(refusal.code, "not_a_folder")
+
+    def test_a_link_at_the_last_part_is_not_followed(self):
+        (self.state / "a").symlink_to(self.victim)
+        self.assertEqual(self.refusal(Folder.open_at, self.state / "a").code, "not_a_folder")
+
+    def test_a_real_path_is_opened_and_its_own_device_and_mount_are_its_reference(self):
+        with Folder.open_at(self.victim / "inner") as folder:
+            self.assertEqual(folder.path, str(self.victim / "inner"))
+            self.assertEqual(folder.root, (helper.identity(folder.fd)[0], helper.mount_id(folder.fd)))
+
+    def test_a_path_that_is_not_absolute_or_has_dots_is_refused(self):
+        for path in ("state", "./state", f"{self.state}/../state", f"{self.state}/."):
+            with self.subTest(path):
+                self.assertEqual(self.refusal(Folder.open_at, path).code, "cannot_open")
+
+    def test_a_missing_or_file_part_is_a_refusal(self):
+        (self.state / "f").write_text("x")
+        self.assertEqual(self.refusal(Folder.open_at, self.state / "nothing").code, "cannot_open")
+        self.assertEqual(self.refusal(Folder.open_at, self.state / "f" / "x").code, "not_a_folder")
+
+
+class NoRawErrorTests(Base):
+    def test_kind_of_a_path_that_cannot_be_looked_at_is_a_refusal(self):
+        (self.state / "closed").mkdir()
+        (self.state / "closed" / "x").write_text("x")
+        (self.state / "closed").chmod(0o000)
+        self.addCleanup((self.state / "closed").chmod, 0o700)
+        if os.access(self.state / "closed", os.X_OK):
+            self.skipTest("permissions are not enforced for this user")
+        refusal = self.refusal(helper.kind_of, self.state / "closed" / "x")
+        self.assertEqual((refusal.kind, refusal.code), ("failed", "cannot_look"))
+
+    def test_kind_of_a_link_loop_is_a_refusal_and_a_missing_parent_is_missing(self):
+        (self.root / "loop").symlink_to(self.root / "loop")
+        self.assertEqual(self.refusal(helper.kind_of, self.root / "loop" / "x").code, "cannot_look")
+        self.assertEqual(helper.kind_of(self.root / "loop"), "link")
+
+    def test_identity_and_identity_of_and_the_copy_of_a_folder_are_refusals(self):
+        state = self.open_state()
+        self.assertEqual(self.refusal(helper.identity, -1).code, "cannot_look")
+        (self.state / "closed").mkdir()
+        (self.state / "closed" / "x").write_text("x")
+        folder = state.descend("closed")
+        (self.state / "closed").chmod(0o000)
+        self.addCleanup((self.state / "closed").chmod, 0o700)
+        if not os.access(self.state / "closed", os.X_OK):
+            self.assertEqual(self.refusal(folder.identity_of, "x").code, "cannot_look")
+        with mock.patch.object(helper.os, "dup", side_effect=OSError(24, "Too many open files")):
+            self.assertEqual(self.refusal(state.descend).code, "cannot_open")
+
+    def test_the_kind_of_a_name_that_cannot_be_looked_at_is_a_refusal(self):
+        state = self.open_state()
+        with mock.patch.object(helper.os, "lstat", side_effect=PermissionError(13, "Permission denied")):
+            self.assertEqual(self.refusal(state.kind, "x").code, "cannot_look")
+
+
+class ScratchModeAndPinTests(Base):
+    def test_a_scratch_folder_is_private_to_its_owner(self):
+        state = self.open_state()
+        old = os.umask(0)
+        self.addCleanup(os.umask, old)
+        name = state.make_scratch("index-")
+        self.assertEqual((self.state / name).stat().st_mode & 0o777, 0o700)
+
+    def test_the_removal_pin_is_opened_without_following_a_link(self):
+        places = self.open_state().descend("places")
+        (self.state / "places" / "p1").mkdir()
+        flags_seen = []
+        real_open = os.open
+
+        def record(path, flags, *args, **kwargs):
+            if path == "p1" and flags & os.O_PATH:
+                flags_seen.append(flags)
+            return real_open(path, flags, *args, **kwargs)
+
+        with mock.patch.object(helper.os, "open", record):
+            places.remove("p1")
+        self.assertEqual(len(flags_seen), 1)
+        self.assertTrue(flags_seen[0] & os.O_NOFOLLOW, "the pin must not follow a link")
+        self.assertTrue(flags_seen[0] & os.O_DIRECTORY)
+
+
 class MakingTests(Base):
     def test_a_name_already_there_is_not_made_again_unless_asked(self):
         state = self.open_state()

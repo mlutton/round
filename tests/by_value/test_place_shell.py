@@ -201,6 +201,45 @@ class OpenPlacesTests(Base):
         self.assertEqual(caught.exception.refusal.code, "cannot_open_places")
 
 
+class RefusalsAreThePlaceModulesOwnTests(Base):
+    def test_a_clones_folder_that_cannot_be_made_has_its_own_code(self):
+        self.state.chmod(0o500)
+        self.addCleanup(self.state.chmod, 0o700)
+        if os.access(self.state, os.W_OK):
+            self.skipTest("permissions are not enforced for this user")
+        with self.assertRaises(place.PlaceError) as caught:
+            place.ensure_clone(self.state, "fixture:fx")
+        self.assertEqual(caught.exception.refusal.code, "cannot_open_clones")
+
+    def test_a_failure_to_make_a_place_other_than_an_existing_one_is_a_place_error(self):
+        from unittest import mock
+
+        folder, commit = self.first("p1")
+        clone = self.state / "clones" / "fixture" / "fx.git"
+        real_mkdir = os.mkdir
+
+        def refuse_p2(name, *args, **kwargs):
+            if name == "p2":
+                raise PermissionError(13, "Permission denied")
+            return real_mkdir(name, *args, **kwargs)
+
+        with mock.patch.object(place.state_folder.os, "mkdir", refuse_p2):
+            with self.assertRaises(place.PlaceError) as caught:
+                place.make_place(self.state, clone, "p2", commit)
+        self.assertEqual(caught.exception.refusal.code, "cannot_make")
+
+    def test_a_link_swapped_into_the_clone_path_is_not_followed_by_the_fixture_snapshot(self):
+        self.first("p1")
+        clone = self.state / "clones" / "fixture" / "fx.git"
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        os.rename(clone, self.root / "moved.git")
+        clone.symlink_to(elsewhere)
+        with self.assertRaises(place.PlaceError):
+            place.snapshot_fixture(clone, self.items / "fx")
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+
 class RelativePathTests(Base):
     def test_a_relative_state_and_items_folder_work(self):
         here = os.getcwd()

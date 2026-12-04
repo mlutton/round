@@ -71,6 +71,14 @@ class KindTests(unittest.TestCase):
         self.assertEqual((refusal.kind, refusal.code, refusal.message), ("failed", "not_removed", "p1 could not be removed: boom"))
 
 
+class LockTests(unittest.TestCase):
+    def test_only_the_errors_that_mean_held_mean_held(self):
+        for name in ("EWOULDBLOCK", "EAGAIN", "EACCES"):
+            self.assertTrue(core.lock_is_held(name), name)
+        for name in ("EIO", "ENOLCK", "EBADF", None, ""):
+            self.assertFalse(core.lock_is_held(name), name)
+
+
 class RemovalTests(unittest.TestCase):
     def test_a_folder_is_a_tree_and_a_link_or_file_is_unlinked(self):
         self.assertEqual(core.plan_removal("a", "folder"), core.Removal("a", "tree"))

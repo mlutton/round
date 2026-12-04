@@ -119,11 +119,15 @@ class RemovalTests(unittest.TestCase):
         for text in ("", "pos: 0\n", "mnt_id: x\n", "mnt_id:\n"):
             self.assertIsNone(core.parse_mount_id(text))
 
-    def test_opening_places_says_the_real_cause(self):
-        self.assertEqual(core.open_failure("/s/places", "ELOOP", "x").code, "not_a_folder")
-        refusal = core.open_failure("/s/places", "EACCES", "Permission denied")
-        self.assertEqual(refusal.code, "cannot_open_places")
-        self.assertIn("Permission denied", refusal.message)
+    def test_a_folder_that_cannot_be_opened_names_which_one(self):
+        from treadle.core import state_folder
+
+        failed = state_folder.open_failure("/s/places", "EACCES", "Permission denied")
+        self.assertEqual(core.refusal_for(failed, "places").code, "cannot_open_places")
+        self.assertEqual(core.refusal_for(failed, "clones").code, "cannot_open_clones")
+        self.assertIn("Permission denied", core.refusal_for(failed, "places").message)
+        other = state_folder.open_failure("/s/places", "ELOOP", "x")  # a link or file: the helper's own code
+        self.assertEqual(core.refusal_for(other, "places"), other)
 
     def test_a_reused_run_id_is_refused_unless_it_leads_to_the_same_commit(self):
         ref = "refs/treadle/run/a"

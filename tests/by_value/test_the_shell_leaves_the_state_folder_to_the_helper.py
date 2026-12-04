@@ -5,30 +5,41 @@ lock, remove) goes through it: no link followed, work relative to an open folder
 with a device and mount check. This test reads, with `ast`, every other module under `treadle/shell/` and fails
 when one uses a file-system function the helper wraps (`os.open`, `os.mkdir`, `os.listdir`, `os.path.realpath`,
 `shutil.rmtree`, `tempfile.mkdtemp`, `fcntl.flock`, the built-in `open`, a `Path` method such as `.mkdir` or
-`.read_text`, and the rest of `BANNED_FUNCTIONS`, `BANNED_MODULES` and `BANNED_METHODS`).
+`.read_text`, and the rest of `WRAPPED`, `BANNED_MODULES` and `BANNED_METHODS`).
+
+How it is built, as the core check is. For each standard-library module a shell module may import, the names of it
+that may be used are an exact list (`ALLOWED_NAMES`); anything else fails, so a chain through a module to another
+module (`os.path.os.remove`, `pathlib.os.remove`, `subprocess.os.link`, `os.sys.modules`), a function nobody listed
+(`os.lockf`, `os.setxattr`, `os.system`) and `from pathlib import os` all fail. A name of a module that is a wrapped
+call is not refused but counted, and must be on `ALLOWED_CALLS`. Imports are an allow-list too (`ALLOWED_IMPORTS`).
+A name that starts with `_` is refused when read off a Treadle module, so a shell module cannot reach the helper's
+internals.
 
 What it does not claim. Whether a path is under the state folder cannot be decided by reading source: the path is a
 value, known only when the code runs. So the check cannot say "this call is on a state-folder path". It does this
 instead: every call of a wrapped function outside the helper must be on `ALLOWED_CALLS`, by module, enclosing
-function and call, with the number of such calls and a reason saying why its path is not under the state folder
-(Shuttle's records, an item file, the ledger repository, the package's own data). A new call, a call in another
-function, a second call where one is listed, and an entry that no longer matches a call, all fail. The list is the
-review: a reviewer reads each reason. Also not claimed:
+function and call, with the number of such calls and a reason saying why its path is not under the state folder, or,
+where nothing yet keeps it out, saying so. A new call, a call in another function, a second call where one is
+listed, and an entry that no longer matches a call, all fail. The list is the review: a reviewer reads each reason.
+The routes that remain unclaimed:
 
-- A method is judged by its name, whatever its receiver: `.mkdir` on anything is a call of the wrapped `Path.mkdir`,
-  and a method of another class that shares one of those names is flagged too (rename it, or list it with a reason).
-  `.replace` and `.remove` are not on the list because `str.replace`, `list.remove` and the helper's own `remove` share
-  the names; `os.replace` and `os.remove` are.
-- A path that reaches the world through an object a module is handed (a callable or a `Path` argument), or through a
-  subprocess (git and Shuttle run with whatever the command does), is not seen. The folder a subprocess runs in is
-  made, opened and checked through the helper; what the subprocess does there is its own.
-- Only what a module imports and names is judged. The imports are an allow-list (`ALLOWED_IMPORTS`), as the core
-  check's are, so `io.open`, `codecs.open`, `posix.open`, `glob`, `importlib` and the like fail until added on purpose.
-  Reading a name by text (`getattr`, `eval`, `__import__`, `globals`, `vars`) and a module used as a value are refused.
+- A method is judged by its name, whatever its receiver, against `BANNED_METHODS`, which holds every `pathlib.Path`
+  method that reaches the disk on Python 3.11 through 3.14 (including `move`, `copy`, `move_into`, `copy_into`,
+  `walk`, `is_junction`, `owner`, `group`). A method of another class that shares a name is flagged too (rename it, or
+  list it with a reason). `.replace` with exactly one argument is `Path.replace`; with other arguments it is
+  `str.replace` and is not judged. A method a future Python adds to `Path` is not known until it is added here.
+- Names off an object whose type is not known from source: a method not on the list, called on a value that reaches
+  the disk by another route (a callable or a `Path` handed in), is not seen. Only the attribute names in
+  `DOOR_ATTRIBUTES` (a module an object hands out: `.os`, `.sys`, `.parser`) are refused on any receiver.
+- A subprocess (git, Shuttle) runs with whatever the command does; the folder it runs in is made, opened and checked
+  through the helper, what it does there is its own. Git runs in clones and places by their paths.
+- `Folder.fd` is a raw descriptor; the check does not follow what a shell module does with a descriptor except through
+  the `os` names above (`os.close` is allowed, `os.read`, `os.write`, `os.fstat` and the rest are wrapped).
+- Reading a name by text (`getattr`, `eval`, `__import__`, `globals`, `vars`) and a module used as a value are refused.
 
 `check_source` is the checking logic: source text and a module's dotted name in, problems and the wrapped calls found
-out. The tests of the check feed it planted modules; the last tests read the real shell. These tests make no folder
-and start no process.
+out. The tests of the check feed it planted modules, one for each route the check closes; the last tests read the
+real shell. These tests make no folder and start no process.
 """
 
 import ast
@@ -41,34 +52,56 @@ ROOT = Path(__file__).resolve().parents[2]
 SHELL = ROOT / "treadle" / "shell"
 HELPER = SHELL / "state_folder.py"
 
-# The standard library modules a shell module may import, each with the reason. A module not here is refused: that
-# closes the routes (`io`, `codecs`, `posix`, `glob`, `importlib`, `ctypes`, `mmap`, `zipfile`, ...) no list of
-# names could. Importing one of these is no use of a wrapped function: the uses are judged below.
+# The standard library modules a shell module may import, each with the reason. A module not here is refused.
 ALLOWED_IMPORTS = {
     "collections.abc": "annotations",
     "contextlib": "context managers",
     "dataclasses": "plain records",
     "datetime": "the clock, for the time of a ledger line",
     "errno": "error numbers",
-    "fcntl": "the lock; every use is judged as a call",
+    "fcntl": "the lock; every name of it is judged as a call",
     "json": "documents as text",
-    "os": "the environment, process ids and signals; every file-system use is judged as a call",
-    "os.path": "paths as text; every file-system use is judged as a call",
+    "os": "the environment, process ids and signals; every file-system name is judged as a call",
+    "os.path": "paths as text; every file-system name is judged as a call",
     "pathlib": "paths as values; every method that reaches the disk is judged as a call",
-    "shutil": "removing a tree; every use is judged as a call",
+    "shutil": "removing a tree; every name is judged as a call",
     "signal": "stopping Shuttle",
     "stat": "mode tests on a value",
     "subprocess": "running git and Shuttle",
     "sys": "the interpreter's name and arguments",
-    "tempfile": "scratch folders; every use is judged as a call",
+    "tempfile": "scratch folders; every name is judged as a call",
     "typing": "annotations",
 }
 
-# Modules whose every attribute is a wrapped call (a use of any name of one is a call to list).
+# For each allowed module, the names of it a shell module may use (exact: anything else fails). A name that is a
+# wrapped call is not here: it is counted and must be on ALLOWED_CALLS. Modules in BANNED_MODULES list no names.
+ALLOWED_NAMES = {
+    "collections.abc": frozenset({"Callable", "Collection", "Iterable", "Iterator", "Mapping", "Sequence"}),
+    "contextlib": frozenset({"contextmanager"}),
+    "dataclasses": frozenset({"dataclass", "field"}),
+    "datetime": frozenset({"datetime", "timezone"}),
+    "errno": frozenset({"errorcode"}),
+    "fcntl": frozenset(),
+    "json": frozenset({"JSONDecodeError", "dumps", "loads"}),
+    "os": frozenset({"environ", "devnull", "getpid", "killpg", "close", "path"}),
+    "os.path": frozenset({"dirname", "join"}),
+    "pathlib": frozenset({"Path"}),
+    "shutil": frozenset(),
+    "signal": frozenset(),
+    "stat": frozenset(),
+    "subprocess": frozenset({"Popen", "run", "CompletedProcess", "TimeoutExpired"}),
+    "sys": frozenset({"executable", "argv"}),
+    "tempfile": frozenset(),
+    "typing": frozenset({"Any"}),
+}
+# In these modules a name in all capitals is a constant (`os.O_RDWR`, `signal.SIGTERM`, `subprocess.PIPE`), no call.
+CONSTANT_MODULES = frozenset({"os", "errno", "fcntl", "signal", "stat", "subprocess"})
+
+# Modules whose every function is a wrapped call (a use of any name of one is a call to list).
 BANNED_MODULES = frozenset({"fcntl", "shutil", "tempfile"})
 
-# Dotted names, as written after import renaming is undone (`import os as o` makes `o.open` be `os.open`).
-BANNED_FUNCTIONS = frozenset(
+# The wrapped functions: dotted names, as written after import renaming is undone.
+WRAPPED = frozenset(
     {f"os.{name}" for name in (
         "open", "fdopen", "mkdir", "makedirs", "rmdir", "removedirs", "unlink", "remove", "rename", "renames",
         "replace", "listdir", "scandir", "lstat", "stat", "fstat", "chmod", "fchmod", "lchmod", "chown", "fchown",
@@ -80,17 +113,24 @@ BANNED_FUNCTIONS = frozenset(
         "realpath", "exists", "lexists", "isdir", "isfile", "islink", "ismount", "getsize", "getmtime",
         "getatime", "getctime", "samefile", "sameopenfile", "samestat",
     )}
-    | {"sys.modules", "sys.meta_path", "sys.path_hooks", "sys.path_importer_cache"}  # a way to a module by name
 )  # fmt: skip
 
-# Methods judged by their name alone (the receiver cannot be known).
+# Methods judged by their name alone (the receiver cannot be known): every Path method that reaches the disk,
+# Python 3.11 through 3.14, and the names of the os functions that a Path-like object may share.
 BANNED_METHODS = frozenset(
     {
         "mkdir", "rmdir", "unlink", "read_text", "write_text", "read_bytes", "write_bytes", "open", "iterdir",
-        "is_dir", "is_file", "is_symlink", "is_mount", "exists", "lstat", "stat", "chmod", "lchmod", "rename",
-        "touch", "glob", "rglob", "symlink_to", "hardlink_to", "readlink", "resolve", "samefile", "walk",
-        "listdir", "scandir", "makedirs", "rmtree",
+        "is_dir", "is_file", "is_symlink", "is_mount", "is_junction", "is_socket", "is_fifo", "is_block_device",
+        "is_char_device", "exists", "lstat", "stat", "chmod", "lchmod", "rename", "touch", "glob", "rglob",
+        "symlink_to", "hardlink_to", "link_to", "readlink", "resolve", "samefile", "walk", "owner", "group",
+        "copy", "copy_into", "move", "move_into", "listdir", "scandir", "makedirs", "rmtree",
     }
+)  # fmt: skip
+
+# Attribute names that hand out a module from any object (`pathlib.os`, `x.parser`): refused on any receiver.
+DOOR_ATTRIBUTES = frozenset(
+    {"os", "sys", "shutil", "io", "builtins", "importlib", "ctypes", "posix", "subprocess", "pathlib", "tempfile",
+     "fcntl", "glob", "codecs", "posixpath", "genericpath", "parser", "pathmod"}
 )  # fmt: skip
 
 # Built-ins that are a wrapped call (`open`) or read a name or run text.
@@ -101,51 +141,55 @@ BANNED_DYNAMIC_BUILTINS = frozenset(
 DUNDERS_ALLOWED = frozenset({"__init__", "__enter__", "__exit__", "__name__", "__file__"})
 
 # Where a call of a wrapped function outside the helper is allowed: (module, enclosing function, call) -> (how
-# many, why its path is not under the state folder). A method is written with a leading dot. `<module>` is code at
-# the top of a module.
+# many, why its path is not under the state folder, or what holds it today). A method is written with a leading
+# dot. `<module>` is code at the top of a module.
+LEDGER = "the ledger repository, which Ledger.open refuses to be inside the state folder or to hold it (a Ledger made directly skips that check)"
+SHUTTLE = "a path the caller passes; no Treadle code calls this yet, so nothing yet keeps it out of the state folder: whoever connects it must, or must go through the helper"
+PLACE_COMMAND = "the `place` command's own folder, named on the command line; nothing refuses one inside the state folder"
+PACKAGE = "Treadle's own data in the package, not the state folder (the settings refuse a state folder inside Treadle's checkout)"
 ALLOWED_CALLS = {
-    ("treadle.shell.ledger", "Ledger._open_at", ".mkdir"): (1, "the ledger repository's own folder, not the state folder (the settings refuse one inside the other)"),
-    ("treadle.shell.ledger", "Ledger._open_at", ".iterdir"): (1, "the ledger repository's own folder"),
-    ("treadle.shell.ledger", "Ledger._open_at", "os.open"): (1, "the ledger repository's marker file"),
-    ("treadle.shell.ledger", "Ledger._open_at", "os.fdopen"): (1, "the ledger repository's marker file"),
-    ("treadle.shell.ledger", "_read_marker", ".read_text"): (1, "the ledger repository's marker file"),
-    ("treadle.shell.ledger", "_read_marker", ".is_file"): (1, "the ledger repository's marker file"),
-    ("treadle.shell.ledger", "_read_marker", ".is_symlink"): (1, "the ledger repository's marker file"),
-    ("treadle.shell.ledger", "Ledger._restore", ".unlink"): (1, "an untracked file under the ledger repository's picks/"),
-    ("treadle.shell.ledger", "Ledger._restore", ".is_dir"): (1, "the ledger repository's picks/"),
-    ("treadle.shell.ledger", "Ledger._restore", "os.walk"): (1, "the ledger repository's picks/"),
-    ("treadle.shell.ledger", "Ledger._restore", "os.rmdir"): (1, "an empty folder under the ledger repository's picks/"),
-    ("treadle.shell.ledger", "Ledger._restore", ".mkdir"): (1, "the ledger repository's picks/"),
-    ("treadle.shell.ledger", "Ledger._locked", "os.open"): (1, "the ledger repository's own folder, locked while a write is made"),
-    ("treadle.shell.ledger", "Ledger._locked", "fcntl.flock"): (1, "the lock on the ledger repository's own folder"),
-    ("treadle.shell.ledger", "Write._facts", ".is_symlink"): (1, "a pick's state-lines file in the ledger repository"),
-    ("treadle.shell.ledger", "Write._facts", ".read_text"): (1, "a pick's state-lines file in the ledger repository"),
-    ("treadle.shell.ledger", "Write._facts", ".is_file"): (1, "a pick's state-lines file in the ledger repository"),
-    ("treadle.shell.ledger", "Write._facts", "os.listdir"): (1, "a pick's folder in the ledger repository"),
-    ("treadle.shell.ledger", "Write._do", ".mkdir"): (1, "a pick's folder in the ledger repository"),
-    ("treadle.shell.ledger", "Write._do", "open"): (2, "a pick's files in the ledger repository"),
-    ("treadle.shell.place", "make_fixture_place", ".mkdir"): (2, "the `place` command's own scratch clone and its destination folder, named on the command line"),
-    ("treadle.shell.place", "make_fixture_place", "shutil.rmtree"): (1, "the destination folder the `place` command made itself, after a failure"),
-    ("treadle.shell.place", "make_fixture_place", "tempfile.TemporaryDirectory"): (1, "the `place` command's scratch folder, outside any state folder"),
-    ("treadle.shell.place", "make_place_from_item", ".read_bytes"): (1, "the item file named on the command line"),
-    ("treadle.shell.commands", "substitute_support", ".resolve"): (1, "a support path beside the item file"),
-    ("treadle.shell.schema", "<module>", ".resolve"): (1, "the folder of Treadle's own data files in the package"),
-    ("treadle.shell.schema", "load_schema", ".read_text"): (1, "Treadle's own shape files in the package"),
-    ("treadle.shell.shuttle", "make_reference", ".read_bytes"): (1, "a file Shuttle was asked to keep, outside the state folder"),
-    ("treadle.shell.shuttle", "read_kept", "os.open"): (1, "a file Shuttle kept, read without following a link"),
-    ("treadle.shell.shuttle", "read_kept", "os.fdopen"): (1, "a file Shuttle kept"),
-    ("treadle.shell.shuttle", "read_kept", "os.fstat"): (1, "a file Shuttle kept"),
-    ("treadle.shell.shuttle", "run", "os.path.lexists"): (1, "the record Shuttle writes, in the records folder the call names"),
-    ("treadle.shell.shuttle", "run", ".is_file"): (1, "the record Shuttle writes, in the records folder the call names"),
-    ("treadle.shell.shuttle", "run", ".mkdir"): (1, "the documents folder the call names"),
-    ("treadle.shell.shuttle", "run", ".write_text"): (1, "the request document in the documents folder the call names"),
-    ("treadle.shell.shuttle", "_record_bytes", ".open"): (1, "the record Shuttle wrote"),
+    ("treadle.shell.ledger", "Ledger._open_at", ".mkdir"): (1, f"the folder of {LEDGER}"),
+    ("treadle.shell.ledger", "Ledger._open_at", ".iterdir"): (1, f"the folder of {LEDGER}"),
+    ("treadle.shell.ledger", "Ledger._open_at", "os.open"): (1, f"the marker file of {LEDGER}"),
+    ("treadle.shell.ledger", "Ledger._open_at", "os.fdopen"): (1, f"the marker file of {LEDGER}"),
+    ("treadle.shell.ledger", "_read_marker", ".read_text"): (1, f"the marker file of {LEDGER}"),
+    ("treadle.shell.ledger", "_read_marker", ".is_file"): (1, f"the marker file of {LEDGER}"),
+    ("treadle.shell.ledger", "_read_marker", ".is_symlink"): (1, f"the marker file of {LEDGER}"),
+    ("treadle.shell.ledger", "Ledger._restore", ".unlink"): (1, f"an untracked file under picks/ of {LEDGER}"),
+    ("treadle.shell.ledger", "Ledger._restore", ".is_dir"): (1, f"picks/ of {LEDGER}"),
+    ("treadle.shell.ledger", "Ledger._restore", "os.walk"): (1, f"picks/ of {LEDGER}"),
+    ("treadle.shell.ledger", "Ledger._restore", "os.rmdir"): (1, f"an empty folder under picks/ of {LEDGER}"),
+    ("treadle.shell.ledger", "Ledger._restore", ".mkdir"): (1, f"picks/ of {LEDGER}"),
+    ("treadle.shell.ledger", "Ledger._locked", "os.open"): (1, f"the folder of {LEDGER}, locked while a write is made"),
+    ("treadle.shell.ledger", "Ledger._locked", "fcntl.flock"): (1, f"the lock on the folder of {LEDGER}"),
+    ("treadle.shell.ledger", "Write._facts", ".is_symlink"): (1, f"a pick's state-lines file in {LEDGER}"),
+    ("treadle.shell.ledger", "Write._facts", ".read_text"): (1, f"a pick's state-lines file in {LEDGER}"),
+    ("treadle.shell.ledger", "Write._facts", ".is_file"): (1, f"a pick's state-lines file in {LEDGER}"),
+    ("treadle.shell.ledger", "Write._facts", "os.listdir"): (1, f"a pick's folder in {LEDGER}"),
+    ("treadle.shell.ledger", "Write._do", ".mkdir"): (1, f"a pick's folder in {LEDGER}"),
+    ("treadle.shell.ledger", "Write._do", "open"): (2, f"a pick's files in {LEDGER}"),
+    ("treadle.shell.place", "make_fixture_place", ".mkdir"): (2, f"the scratch clone (in a temporary folder) and the destination of the `place` command: {PLACE_COMMAND}"),
+    ("treadle.shell.place", "make_fixture_place", "shutil.rmtree"): (1, f"the destination the `place` command made itself, after a failure: {PLACE_COMMAND}"),
+    ("treadle.shell.place", "make_fixture_place", "tempfile.TemporaryDirectory"): (1, "the `place` command's scratch folder, in the system's temporary folder"),
+    ("treadle.shell.place", "make_place_from_item", ".read_bytes"): (1, "the item file named on the command line; nothing refuses one inside the state folder"),
+    ("treadle.shell.commands", "substitute_support", ".resolve"): (1, "a support path named in an item, beside the item file; nothing refuses one inside the state folder, and it is only resolved, not opened"),
+    ("treadle.shell.schema", "<module>", ".resolve"): (1, f"the folder of {PACKAGE}"),
+    ("treadle.shell.schema", "load_schema", ".read_text"): (1, f"the shape files of {PACKAGE}"),
+    ("treadle.shell.shuttle", "make_reference", ".read_bytes"): (1, f"a file Shuttle was asked to keep: {SHUTTLE}"),
+    ("treadle.shell.shuttle", "read_kept", "os.open"): (1, f"a file Shuttle kept, read without following a link: {SHUTTLE}"),
+    ("treadle.shell.shuttle", "read_kept", "os.fdopen"): (1, f"a file Shuttle kept: {SHUTTLE}"),
+    ("treadle.shell.shuttle", "read_kept", "os.fstat"): (1, f"a file Shuttle kept: {SHUTTLE}"),
+    ("treadle.shell.shuttle", "run", "os.path.lexists"): (1, f"the record Shuttle writes, in the records folder the call names: {SHUTTLE}"),
+    ("treadle.shell.shuttle", "run", ".is_file"): (1, f"the record Shuttle writes, in the records folder the call names: {SHUTTLE}"),
+    ("treadle.shell.shuttle", "run", ".mkdir"): (1, f"the documents folder the call names: {SHUTTLE}"),
+    ("treadle.shell.shuttle", "run", ".write_text"): (1, f"the request document in the documents folder the call names: {SHUTTLE}"),
+    ("treadle.shell.shuttle", "_record_bytes", ".open"): (1, f"the record Shuttle wrote: {SHUTTLE}"),
 }  # fmt: skip
 
 CHECKED_PACKAGE = "treadle.shell"
 HELPER_MODULE = "treadle.shell.state_folder"
 STDLIB = frozenset(sys.stdlib_module_names)
-MODULES_AS_NAMES = frozenset(ALLOWED_IMPORTS) | {"os.path"}
+MODULES_AS_NAMES = frozenset(ALLOWED_IMPORTS)
 
 
 def dotted_of(path: Path) -> str:
@@ -155,11 +199,19 @@ def dotted_of(path: Path) -> str:
     return ".".join(parts)
 
 
-def _is_banned(name: str) -> bool:
-    """A wrapped function; a constant of a banned module (`fcntl.LOCK_EX`, all capitals) is no call."""
-    if name in BANNED_FUNCTIONS:
+def _is_wrapped(module: str, attr: str) -> bool:
+    """Is `module.attr` a wrapped call: on the list, or any name of a banned module that is not a constant."""
+    if f"{module}.{attr}" in WRAPPED:
         return True
-    return any(name.startswith(module + ".") for module in BANNED_MODULES) and not name.rsplit(".", 1)[1].isupper()
+    return module in BANNED_MODULES and not attr.isupper()
+
+
+def _is_allowed_name(module: str, attr: str) -> bool:
+    return attr in ALLOWED_NAMES.get(module, ()) or (attr.isupper() and module in CONSTANT_MODULES)
+
+
+def _treadle_private(parts: list[str]) -> bool:
+    return any(part.startswith("_") and part not in DUNDERS_ALLOWED for part in parts)
 
 
 def _aliases(tree: ast.Module, module: str, problems: list[str]) -> dict[str, str]:
@@ -168,7 +220,7 @@ def _aliases(tree: ast.Module, module: str, problems: list[str]) -> dict[str, st
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                _judge_stdlib_or_treadle(alias.name, node.lineno, problems)
+                _judge_module_name(alias.name, node.lineno, problems)
                 if alias.asname:
                     aliases[alias.asname] = alias.name
                 else:
@@ -178,21 +230,28 @@ def _aliases(tree: ast.Module, module: str, problems: list[str]) -> dict[str, st
             if node.level:
                 here = module.split(".")
                 base = ".".join(here[: len(here) - node.level] + ([node.module] if node.module else []))
-            _judge_stdlib_or_treadle(base, node.lineno, problems)
+            _judge_module_name(base, node.lineno, problems)
             for alias in node.names:
                 full = f"{base}.{alias.name}"
+                line = f"line {node.lineno}:"
                 if alias.name == "*":
-                    problems.append(f"line {node.lineno}: imports * from {base}; name what is used")
+                    problems.append(f"{line} imports * from {base}; name what is used")
                     continue
-                if _is_banned(full):
-                    problems.append(f"line {node.lineno}: imports {full} by name; use it as {base}.{alias.name} so the check sees each call")
-                if base.split(".")[0] == "treadle" and (alias.name in STDLIB or alias.name == "Path"):
-                    problems.append(f"line {node.lineno}: imports {alias.name} from {base}, which is a module that {base} imported itself")
+                if base.split(".")[0] == "treadle":
+                    if _treadle_private(full.split(".")):
+                        problems.append(f"{line} imports {full}; a name that starts with _ is private to its module")
+                    if alias.name in STDLIB or alias.name == "Path":
+                        problems.append(f"{line} imports {alias.name} from {base}, which is a module that {base} imported itself")
+                elif base in ALLOWED_IMPORTS:
+                    if _is_wrapped(base, alias.name):
+                        problems.append(f"{line} imports {full} by name; use it as {base}.{alias.name} so the check sees each call")
+                    elif not _is_allowed_name(base, alias.name):
+                        problems.append(f"{line} imports {full}, which is not on the allow-list of names of {base}")
                 aliases[alias.asname or alias.name] = full
     return aliases
 
 
-def _judge_stdlib_or_treadle(name: str, line: int, problems: list[str]) -> None:
+def _judge_module_name(name: str, line: int, problems: list[str]) -> None:
     if name == "treadle" or name.startswith("treadle."):
         return
     if name not in ALLOWED_IMPORTS:
@@ -232,6 +291,9 @@ def check_source(source: str, module: str) -> tuple[list[str], Counter]:
             _judge_name(node, aliases, parents, enclosing, found, problems, line)
         elif isinstance(node, ast.Attribute):
             _judge_attribute(node, aliases, parents, enclosing, found, problems, line)
+        elif isinstance(node, ast.MatchClass):
+            for attr in node.kwd_attrs:  # a class pattern reads each keyword as an attribute
+                _judge_method_name(attr, node, enclosing, found, problems, line)
         elif isinstance(node, ast.arg) and node.arg in BANNED_DYNAMIC_BUILTINS | BANNED_CALL_BUILTINS:
             problems.append(f"{line} takes a parameter named {node.arg}; it hides a built-in the check judges")
     return problems, found
@@ -245,8 +307,8 @@ def _judge_name(node, aliases, parents, enclosing, found, problems, line) -> Non
         target = aliases[name]
         if target in MODULES_AS_NAMES and not onward:
             problems.append(f"{line} uses the module {target} as a value; use only {name}.name")
-        elif _is_banned(target):  # a name imported from a module, used by itself (the import is refused too)
-            found[(enclosing(node), target)] += 1
+        elif name.startswith("_") and target.startswith("treadle."):
+            problems.append(f"{line} uses {name}, a private name of a Treadle module")
         return
     if name in BANNED_DYNAMIC_BUILTINS:
         problems.append(f"{line} uses {name}, which reads a name or runs text")
@@ -256,21 +318,41 @@ def _judge_name(node, aliases, parents, enclosing, found, problems, line) -> Non
         problems.append(f"{line} mentions {name}; a name that starts with __ is refused")
 
 
-def _judge_attribute(node, aliases, parents, enclosing, found, problems, line) -> None:
-    attr = node.attr
+def _judge_method_name(attr, node, enclosing, found, problems, line) -> None:
+    """The rules for an attribute read on any receiver, or a keyword of a class pattern, which reads one."""
     if attr.startswith("__") and attr not in DUNDERS_ALLOWED:
         problems.append(f"{line} uses .{attr}; an attribute that starts with __ is refused")
-    resolved = _resolve(node, aliases)
-    if resolved is not None:
-        segments = resolved.split(".")
-        if segments[0] == "treadle" and any(segment in STDLIB for segment in segments[1:]):
-            problems.append(f"{line} reaches {resolved}, a standard library module a Treadle module imported itself")
-        if _is_banned(resolved):
-            found[(enclosing(node), resolved)] += 1
-        elif attr in BANNED_METHODS:  # a method of a class read off an imported name, such as Path.mkdir
-            found[(enclosing(node), "." + attr)] += 1
+    elif attr in DOOR_ATTRIBUTES:
+        problems.append(f"{line} uses .{attr}, which hands out a module")
     elif attr in BANNED_METHODS:
         found[(enclosing(node), "." + attr)] += 1
+
+
+def _judge_attribute(node, aliases, parents, enclosing, found, problems, line) -> None:
+    attr = node.attr
+    base = _resolve(node.value, aliases)
+    resolved = None if base is None else f"{base}.{attr}"
+    if resolved is not None:
+        segments = resolved.split(".")
+        if segments[0] == "treadle":
+            if any(segment in STDLIB for segment in segments[1:]):
+                problems.append(f"{line} reaches {resolved}, a standard library module a Treadle module imported itself")
+            if _treadle_private(segments):
+                problems.append(f"{line} reaches {resolved}; a name that starts with _ is private to its module")
+            return
+        if base in MODULES_AS_NAMES:  # the first name read off an allowed module
+            if _is_wrapped(base, attr):
+                found[(enclosing(node), resolved)] += 1
+            elif not _is_allowed_name(base, attr):
+                problems.append(f"{line} uses {resolved}, which is not on the allow-list of names of {base}")
+            return
+    parent = parents.get(node)
+    if attr == "replace":  # Path.replace takes one argument; str.replace takes two or three
+        if isinstance(parent, ast.Call) and parent.func is node and len(parent.args) == 1 and not parent.keywords \
+                and not isinstance(parent.args[0], ast.Starred):
+            found[(enclosing(node), ".replace")] += 1
+        return
+    _judge_method_name(attr, node, enclosing, found, problems, line)
 
 
 def shell_modules() -> list[Path]:
@@ -313,7 +395,6 @@ class TheCheckFails(unittest.TestCase):
     def test_a_name_imported_from_a_module_is_seen(self):
         problems = self.problems("from os import open as op\n\ndef f(p):\n    op(p, 0)\n")
         self.assertTrue(any("imports os.open by name" in p for p in problems), problems)
-        self.assertTrue(any("call(s) of os.open" in p for p in problems), problems)
         self.assertTrue(self.problems("from os import mkdir\n"))
         self.assertTrue(self.problems("from os import *\n"))
 
@@ -392,6 +473,80 @@ class TheCheckFails(unittest.TestCase):
             self.problems("def (:\n")
 
 
+class TheRoutesAroundTheListsAreClosed(unittest.TestCase):
+    """One planted module for each route found by review; each must fail for the reason named."""
+
+    def problems(self, source: str) -> list[str]:
+        return judge_module(source, "treadle.shell.planted")
+
+    def assertFailsWith(self, source: str, text: str) -> None:
+        problems = self.problems(source)
+        self.assertTrue(any(text in problem for problem in problems), (text, problems))
+
+    def test_a_module_reached_as_an_attribute_of_an_allowed_module(self):
+        for source, name in (
+            ("import os\n\ndef f(p):\n    os.path.os.remove(p)\n", "os.path.os"),
+            ("import os\n\ndef f(p, q):\n    os.path.os.replace(p, q)\n", "os.path.os"),
+            ("import os\n\ndef f(p, q):\n    os.path.os.symlink(p, q)\n", "os.path.os"),
+            ("import pathlib\n\ndef f(p):\n    pathlib.os.remove(p)\n", "pathlib.os"),
+            ("import subprocess\n\ndef f(p, q):\n    subprocess.os.link(p, q)\n", "subprocess.os"),
+            ("import contextlib\n\ndef f(p):\n    contextlib.os.remove(p)\n", "contextlib.os"),
+            ("import os\n\ndef f(p):\n    os.sys.modules['os'].remove(p)\n", "os.sys"),
+            ("import dataclasses\n\ndef f(p):\n    dataclasses.sys.modules['os'].remove(p)\n", "dataclasses.sys"),
+            ("import shutil\n\ndef f(p):\n    shutil.os.remove(p)\n", "call(s) of shutil.os"),
+        ):
+            with self.subTest(source):
+                self.assertFailsWith(source, name)
+
+    def test_a_module_imported_by_name_from_an_allowed_module(self):
+        for source, name in (
+            ("from pathlib import os as o\n\ndef f(p):\n    o.remove(p)\n", "pathlib.os"),
+            ("from subprocess import os\n\ndef f(p):\n    os.removedirs(p)\n", "subprocess.os"),
+            ("from os import sys as s\n\ndef f(p):\n    s.modules['os'].remove(p)\n", "os.sys"),
+            ("from os import system\n", "os.system"),
+            ("from pathlib import PurePath\n", "pathlib.PurePath"),
+        ):
+            with self.subTest(source):
+                self.assertFailsWith(source, name)
+
+    def test_a_class_pattern_keyword_is_an_attribute_read(self):
+        source = "from pathlib import Path\n\ndef f(p):\n    match Path(p):\n        case Path(mkdir=mk):\n            mk()\n"
+        self.assertFailsWith(source, "call(s) of .mkdir")
+        self.assertFailsWith("def f(p):\n    match p:\n        case object(os=o):\n            return o\n", "hands out a module")
+        self.assertFailsWith("def f(p):\n    match p:\n        case object(__class__=o):\n            return o\n", "starts with __")
+
+    def test_os_functions_nobody_listed_fail(self):
+        for name in ("lockf", "setxattr", "removexattr", "system", "posix_spawn", "posix_fallocate", "writev",
+                     "copy_file_range", "popen", "execv", "getcwd"):
+            with self.subTest(name):
+                self.assertFailsWith(f"import os\n\ndef f(p):\n    os.{name}(p)\n", f"os.{name}, which is not on the allow-list")
+
+    def test_a_path_method_added_in_newer_pythons_is_a_call(self):
+        for method in ("move", "copy", "copy_into", "move_into", "is_junction", "is_socket", "is_fifo", "owner", "group", "walk"):
+            with self.subTest(method):
+                self.assertFailsWith(f"from pathlib import Path\n\ndef f(p, q):\n    Path(p).{method}(q)\n", f"call(s) of .{method}")
+
+    def test_replace_with_one_argument_is_a_path_call_and_with_more_is_a_string_call(self):
+        self.assertFailsWith("def f(p, q):\n    p.replace(q)\n", "call(s) of .replace")
+        self.assertEqual(self.problems("def f(s):\n    return s.replace('a', 'b')\n"), [])
+
+    def test_a_module_handed_out_by_an_object_fails(self):
+        self.assertFailsWith("def f(p):\n    return p.parser.os\n", "hands out a module")
+        self.assertFailsWith("def f(p):\n    return p.os\n", "hands out a module")
+
+    def test_a_private_name_of_a_treadle_module_is_refused(self):
+        self.assertFailsWith("from treadle.shell import state_folder\n\ndef f(fd):\n    state_folder._open_below(fd, '..', True)\n", "private")
+        self.assertFailsWith("from treadle.shell.state_folder import _remove_entry\n", "starts with _")
+        self.assertFailsWith("from treadle.shell.state_folder import _remove_entry as r\n\ndef f():\n    r(1, 'x', (1, 1))\n", "starts with _")
+        self.assertFailsWith("import treadle.shell.place as p\n\ndef f():\n    p._git('x')\n", "private")
+        self.assertEqual(self.problems("from treadle.shell import state_folder\n\ndef f(p):\n    return state_folder.real_path(p)\n"), [])
+
+    def test_the_names_that_are_allowed_are_used_and_exact(self):
+        self.assertEqual(self.problems("import os\nimport os.path\n\ndef f(a):\n    return os.path.join(a, os.environ['X']), os.O_RDWR, os.getpid()\n"), [])
+        self.assertEqual(self.problems("import signal\nimport subprocess\n\ndef f():\n    return signal.SIGTERM, subprocess.PIPE, subprocess.Popen\n"), [])
+        self.assertFailsWith("import signal\n\ndef f(p):\n    signal.pthread_kill(p, 1)\n", "signal.pthread_kill")
+
+
 class TheShellLeavesTheStateFolderToTheHelper(unittest.TestCase):
     def test_every_allowed_call_has_a_reason_and_a_real_module(self):
         modules = {dotted_of(path) for path in shell_modules()}
@@ -400,6 +555,9 @@ class TheShellLeavesTheStateFolderToTheHelper(unittest.TestCase):
                 self.assertIn(module, modules)
                 self.assertGreater(count, 0)
                 self.assertGreater(len(reason.split()), 3, "give the reason this path is not under the state folder")
+
+    def test_every_allowed_module_has_a_name_list_and_a_reason(self):
+        self.assertEqual(set(ALLOWED_IMPORTS), set(ALLOWED_NAMES))
 
     def test_every_allowed_import_has_a_reason(self):
         for name, reason in ALLOWED_IMPORTS.items():

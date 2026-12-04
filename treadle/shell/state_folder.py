@@ -6,10 +6,14 @@ the file-system functions this module wraps (a test reads the source to hold tha
 
 How it is safe:
 
-- The state folder is made absolute once, at entry (`open_state`), and opened without following a
-  link. Every folder below it is opened relative to the descriptor of the one above, with
-  `O_NOFOLLOW | O_DIRECTORY`, so a link or a file in the way is refused, never followed, and the
-  work cannot leave the folder even if a path is swapped meanwhile.
+- The state folder's own path is made absolute once, at entry (`open_state`), with links in it
+  resolved; from there every part is opened without following a link. Every folder below it is
+  opened relative to the descriptor of the one above, with `O_NOFOLLOW | O_DIRECTORY`, so a link or
+  a file in the way is refused, never followed, and the work cannot leave the folder even if a path
+  is swapped meanwhile. `Folder.open_at` opens each part of a path the same way, from the root.
+- The device and mount of the state folder are the reference for every folder under it: a folder
+  that is on another device or mount (a bind mount has the same device, so the mount id is compared
+  too) is refused when it is opened, and is never entered when removing.
 - A name is one plain path component (`..`, `/` and empty are refused); a path is a list of names.
 - A file is opened with `O_NOFOLLOW`, relative to its folder's descriptor.
 - Removal works on one open descriptor: every look, unlink and removal is relative to it. A link
@@ -20,8 +24,10 @@ How it is safe:
 - Git runs as a subprocess inside clones and places, in their paths. That is not done here; the
   folder it runs in is made, opened and checked here.
 
-Every refusal is a `StateFolderError` with a `refusal` (a fixed `kind` and `code`) and a one-line
-message. This module decides nothing the core could decide.
+Every failure of an operation here is a `StateFolderError` with a `refusal` (a fixed `kind` and
+`code`) and a one-line message. The one exception is a name that is already there when `Folder.make`
+is asked not to accept it: that raises `FileExistsError`, which is how a place id is never reused.
+This module decides nothing the core could decide.
 """
 
 import errno
@@ -68,6 +74,8 @@ def kind_of(path: str | Path) -> str:
         return core.kind_of_mode(os.lstat(path).st_mode)
     except (FileNotFoundError, NotADirectoryError):
         return core.MISSING
+    except OSError as error:
+        raise StateFolderError(core.failure("cannot_look", str(path), "looked at", error.strerror or error)) from error
 
 
 def is_folder(path: str | Path) -> bool:
@@ -89,7 +97,10 @@ def mount_id(fd: int) -> int | None:
 
 def identity(fd: int) -> tuple[int, int]:
     """The device and inode of an open file."""
-    seen = os.fstat(fd)
+    try:
+        seen = os.fstat(fd)
+    except OSError as error:
+        raise StateFolderError(core.failure("cannot_look", "the open file", "looked at", error.strerror or error)) from error
     return seen.st_dev, seen.st_ino
 
 
@@ -98,7 +109,7 @@ def try_flock(fd: int) -> bool:
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as error:
-        if error.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+        if core.lock_is_held(errno.errorcode.get(error.errno or 0)):
             return False
         raise StateFolderError(core.failure("cannot_lock", "the lock", "taken", error.strerror or error)) from error
     return True
@@ -108,11 +119,15 @@ def try_flock(fd: int) -> bool:
 
 
 class Folder:
-    """An open folder, held by its descriptor. Every name given to it is a plain entry name."""
+    """An open folder, held by its descriptor. Every name given to it is a plain entry name.
 
-    def __init__(self, fd: int, path: str):
+    `root` is the device and mount id of the state folder: every folder under it must be on them.
+    """
+
+    def __init__(self, fd: int, path: str, root: tuple[int, int | None]):
         self.fd = fd
         self.path = path  # for a subprocess's working folder and for messages; no effect here goes through it
+        self.root = root
 
     def __enter__(self) -> "Folder":
         return self
@@ -134,21 +149,35 @@ class Folder:
 
     @classmethod
     def open_at(cls, path: str | Path) -> "Folder":
-        """Open a folder by an absolute path, without following a link at its end. For a folder this module made."""
+        """Open a folder by an absolute path, each part without following a link, from the root down.
+
+        For a folder this module made or was given by `ensure_clone`; the path must already be real.
+        The folder is the reference for its own device and mount.
+        """
         text = str(path)
+        parts = text.split("/")
+        if not text.startswith("/") or any(part in (".", "..") for part in parts):
+            raise StateFolderError(core.failure("cannot_open", text, "opened", "it is not an absolute path without . or .."))
         try:
-            return cls(os.open(text, DIRECTORY_FLAGS), text)
+            fd = os.open("/", DIRECTORY_FLAGS)
+            try:
+                for part in parts:
+                    if part:
+                        below = os.open(part, DIRECTORY_FLAGS, dir_fd=fd)
+                        os.close(fd)
+                        fd = below
+                return cls(fd, text, (identity(fd)[0], mount_id(fd)))
+            except BaseException:
+                os.close(fd)
+                raise
         except OSError as error:
             raise StateFolderError(_open_failure(text, error)) from error
-
-    def descend_path(self, relative: str, make: bool = True) -> "Folder":
-        """The folder at a path relative to this one: a path that is absolute or goes up is refused."""
-        return self.descend(*_ok(core.parts_of(relative)), make=make)
 
     def descend(self, *names: str, make: bool = True) -> "Folder":
         """The folder below this one by these names, each opened relative to the one above and never followed.
 
-        A missing folder is made (another process may have made it first) unless `make` is False.
+        A missing folder is made (another process may have made it first) unless `make` is False. A folder on
+        another device or mount than the state folder's is refused.
         """
         current = self
         opened: list[Folder] = []
@@ -160,8 +189,9 @@ class Folder:
                     fd = _open_below(current.fd, name, make)
                 except OSError as error:
                     raise StateFolderError(_open_failure(path, error)) from error
-                current = Folder(fd, path)
+                current = Folder(fd, path, self.root)
                 opened.append(current)
+                _ok(core.plan_entry(core.FOLDER, identity(fd)[0], self.root[0], mount_id(fd), self.root[1]))
         except BaseException:
             for folder in opened:
                 folder.close()
@@ -170,8 +200,15 @@ class Folder:
             folder.close()  # only the last is kept
         return current if opened else self._duplicate()
 
+    def descend_path(self, relative: str, make: bool = True) -> "Folder":
+        """The folder at a path relative to this one: a path that is absolute or goes up is refused."""
+        return self.descend(*_ok(core.parts_of(relative)), make=make)
+
     def _duplicate(self) -> "Folder":
-        return Folder(os.dup(self.fd), self.path)
+        try:
+            return Folder(os.dup(self.fd), self.path, self.root)
+        except OSError as error:
+            raise StateFolderError(core.failure("cannot_open", self.path, "opened", error.strerror or error)) from error
 
     def kind(self, name: str) -> str:
         """What is at a name, without following a link: missing, folder, link or other."""
@@ -190,14 +227,14 @@ class Folder:
         except OSError as error:
             raise StateFolderError(core.failure("cannot_list", self.path, "listed", error.strerror or error)) from error
 
-    def make(self, name: str, exist_ok: bool = False) -> bool:
+    def make(self, name: str, exist_ok: bool = False, mode: int = 0o777) -> bool:
         """Make a folder. True if it was made now.
 
         A name already there raises FileExistsError, unless exist_ok, which gives False (whatever is there).
         """
         _ok(core.check_name(name))
         try:
-            os.mkdir(name, dir_fd=self.fd)
+            os.mkdir(name, mode, dir_fd=self.fd)
         except FileExistsError:
             if not exist_ok:
                 raise  # a name that is there is not made again: how a place id is never reused
@@ -207,20 +244,25 @@ class Folder:
         return True
 
     def make_child(self, name: str) -> bool:
-        """Make the real folder of this name below this one if it is missing. True if it was made now.
+        """Make the real folder of this name below this one if it is missing. True if it was missing when looked at.
 
-        A link or a file of that name is refused, never followed or replaced.
+        A link or a file of that name is refused, never followed or replaced. After the make the entry is opened
+        again without following a link, so a link put there between the look and the make is refused too.
         """
         plan = _ok(core.plan_child(self.kind(name), f"{self.path}/{name}"))
         if plan == "make":
             self.make(name, exist_ok=True)  # another process may have made it first
+        self.descend(name, make=False).close()  # a real folder, on the state folder's mount, or a refusal
         return plan == "make"
 
     def make_scratch(self, prefix: str) -> str:
-        """Make a new folder of its own in this one, named from `prefix` and a random token; return its name."""
+        """Make a new folder of its own in this one, private to the owner (mode 0700); return its name.
+
+        Its name is `prefix` and a random token.
+        """
         for _ in range(core.SCRATCH_ATTEMPTS):
             name = _ok(core.scratch_name(prefix, os.urandom(6).hex()))
-            if self.make(name, exist_ok=True):
+            if self.make(name, exist_ok=True, mode=0o700):
                 return name
         raise StateFolderError(core.failure("cannot_make", prefix, "made", "every name tried was taken"))
 
@@ -239,22 +281,27 @@ class Folder:
             found = os.stat(name, dir_fd=self.fd, follow_symlinks=False)
         except FileNotFoundError:
             return None
+        except OSError as error:
+            raise StateFolderError(core.failure("cannot_look", name, "looked at", error.strerror or error)) from error
         return found.st_dev, found.st_ino
 
     # Removal
 
     def remove(self, name: str) -> None:
-        """Remove one entry of this folder. A link is unlinked, never followed; any failure is a StateFolderError."""
+        """Remove one entry of this folder. A link is unlinked, never followed; any failure is a StateFolderError.
+
+        Nothing is entered that is on another device or mount than the state folder's.
+        """
         _ok(core.check_name(name))
         try:
             _ok(core.plan_removal(name, self.kind(name)))
-            _remove_entry(self.fd, name, (os.fstat(self.fd).st_dev, mount_id(self.fd)))
+            _remove_entry(self.fd, name, self.root)
         except (OSError, RecursionError) as error:
             raise StateFolderError(core.failure("not_removed", name, "removed", error)) from error
 
 
 def open_state(state: str | Path) -> Folder:
-    """The state folder, made absolute once and opened without following a link at its end."""
+    """The state folder: its path made absolute once, then opened part by part without following a link."""
     return Folder.open_at(real_path(state))
 
 

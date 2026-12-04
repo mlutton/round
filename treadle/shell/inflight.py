@@ -22,7 +22,7 @@ from pathlib import Path
 from treadle.core import inflight as core
 from treadle.core.ledger import Refusal
 from treadle.shell import state_folder
-from treadle.shell.ledger import LedgerError, Ledger, _ok as _ledger_ok
+from treadle.shell.ledger import LedgerError, Ledger, raise_if_refused
 
 
 class LineOpen(LedgerError):
@@ -45,7 +45,7 @@ def _ok(result):
             raise LineHeld(result.message)
         if result.kind == core.BAD_FACT:
             raise InFlightRefused(result.message)
-        _ledger_ok(result)
+        raise_if_refused(result)
     return result
 
 

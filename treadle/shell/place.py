@@ -33,14 +33,12 @@ def _ok(result):
 
 
 @contextmanager
-def _place_errors():
-    """The state folder's refusals, as this module's own error (a folder that cannot be opened keeps its place name)."""
+def _place_errors(folder: str = core.PLACES):
+    """The state folder's refusals, as this module's own error. `folder` is the one being opened: places or clones."""
     try:
         yield
     except state_folder.StateFolderError as error:
-        refusal = error.refusal
-        code = "cannot_open_places" if refusal.code == "cannot_open" else refusal.code
-        raise PlaceError(core.Refusal(refusal.kind, code, refusal.message)) from error
+        raise PlaceError(core.refusal_for(error.refusal, folder)) from error
 
 
 def _git(cwd: str | Path, *args: str, extra: Mapping[str, str] | None = None) -> str:
@@ -79,7 +77,7 @@ def _git_succeeds(cwd: str | Path, *args: str) -> bool:
 def ensure_clone(state: Path, repository: str) -> Path:
     """The bare working clone for a repository form, made empty if it is new."""
     relative = _ok(core.clone_folder(repository))
-    with _place_errors():
+    with _place_errors(core.CLONES):
         with state_folder.open_state(state) as root:
             *parents, name = relative.split("/")
             with root.descend_path("/".join(parents)) as parent:
@@ -106,8 +104,8 @@ def snapshot_fixture(clone: Path, fixture: Path) -> str:
     its own id. The fixture is read in place, never changed.
     """
     fixture = state_folder.real_path(fixture)
-    with _place_errors():
-        with state_folder.Folder.open_at(clone) as held:
+    with _place_errors(core.CLONES):
+        with state_folder.Folder.open_at(clone) as held:  # each part of the path is opened without following a link
             scratch = held.make_scratch("index-")  # its own name: runs do not share an index
             try:
                 env = {
@@ -137,7 +135,8 @@ def make_place(state: Path, clone: Path, place_id: str, commit: str) -> Path:
     with _open_places(state) as places:  # made if missing, never a link
         folder = places.place(place_id)
         commands = _ok(core.place_commands(str(clone), commit))
-        places.make(place_id)  # fails if the place exists: a place is never reused
+        with _place_errors():
+            places.make(place_id)  # fails if the place exists: a place is never reused
     try:
         for command in commands:
             _git(folder, *command)
@@ -166,14 +165,16 @@ def first_place(state: Path, place_id: str, place: Mapping, items: Path, outcome
         fixture = items
         for segment in source.fixture.split("/"):  # a link at any segment is refused, not only the last
             fixture = fixture / segment
-            if state_folder.kind_of(fixture) != "folder":
-                raise PlaceError(core._refuse(core.FORM, "fixture_not_a_folder", f"fixture is not a plain folder (a link or missing): {fixture}"))
+            with _place_errors():
+                kind = state_folder.kind_of(fixture)
+            if kind != "folder":
+                raise PlaceError(core.refuse(core.FORM, "fixture_not_a_folder", f"fixture is not a plain folder (a link or missing): {fixture}"))
         commit = snapshot_fixture(clone, fixture)
     else:
         commit = source.commit
         if not has_commit(clone, commit):
             if "outcome" in place and place["outcome"] is not None:
-                raise PlaceError(core._refuse(core.MISMATCH, "closing_commit_missing", f"the clone does not hold {commit}"))
+                raise PlaceError(core.refuse(core.MISMATCH, "closing_commit_missing", f"the clone does not hold {commit}"))
             _git(clone, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", remote or _ok(core.remote_for(source.repository)), f"{commit}:{_ok(core.start_reference(commit))}")
             _ok(core.check_head(_git(clone, "rev-parse", "--verify", f"{core.START_REFERENCE}{commit}^{{commit}}"), commit))
     return make_place(state, clone, place_id, commit), commit
@@ -208,7 +209,7 @@ def next_place(state: Path, repository: str, place_id: str, closing: str) -> Pat
     """The place for the next run: init and a fetch of the closing commit, from the clone."""
     clone = ensure_clone(state, repository)
     if not has_commit(clone, closing):
-        raise PlaceError(core._refuse(core.MISMATCH, "closing_commit_missing", f"the clone does not hold {closing}"))
+        raise PlaceError(core.refuse(core.MISMATCH, "closing_commit_missing", f"the clone does not hold {closing}"))
     return make_place(state, clone, place_id, closing)
 
 
@@ -266,15 +267,17 @@ def sweep(state: Path, keep: Collection[str]) -> SweepReport:
 
 def make_fixture_place(fixture: Path, folder: Path) -> str:
     """Make a place at `folder` from a fixture folder and return its base commit (the `place` command)."""
-    if state_folder.kind_of(folder) != "missing":
+    with _place_errors():
+        exists, is_folder = state_folder.kind_of(folder) != "missing", state_folder.kind_of(state_folder.real_path(fixture)) == "folder"
+    if exists:
         raise FileExistsError(f"place already exists: {folder}")
     fixture = state_folder.real_path(fixture)
-    if state_folder.kind_of(fixture) != "folder":
+    if not is_folder:
         raise ValueError(f"fixture is not a folder: {fixture}")
     if state_folder.real_path(folder).is_relative_to(fixture):
         raise ValueError("place must be outside the fixture")
     with tempfile.TemporaryDirectory() as scratch:
-        clone = Path(scratch) / "clone.git"
+        clone = state_folder.real_path(scratch) / "clone.git"  # real: its parts are opened without following a link
         clone.mkdir()
         _git(clone, *core.init_clone_args())
         commit = snapshot_fixture(clone, fixture)

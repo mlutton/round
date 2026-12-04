@@ -84,6 +84,9 @@ def _ok(result):
     return result
 
 
+raise_if_refused = _ok  # for the modules that carry out a ledger decision
+
+
 def check_form(kind: str, value: object) -> str:
     """Return value if it has the named fixed form; raise FormRefused if not."""
     _ok(core.check_form(kind, value))
@@ -144,7 +147,11 @@ def check_locations(
 def _is_git_folder(folder: str) -> bool:
     """Does git itself recognise folder/.git (a repository folder or a link to one)?"""
     dot_git = os.path.join(folder, ".git")
-    return state_folder.kind_of(dot_git) != "missing" and _run_git(folder, "rev-parse", "--resolve-git-dir", dot_git).returncode == 0
+    try:
+        present = state_folder.kind_of(dot_git) != "missing"
+    except state_folder.StateFolderError as error:
+        raise SettingsRefused(error.refusal.message) from error
+    return present and _run_git(folder, "rev-parse", "--resolve-git-dir", dot_git).returncode == 0
 
 
 def _read_marker(folder: Path) -> str | None:
@@ -192,7 +199,7 @@ class Ledger:
         path, _state = check_locations(settings, worked_on, checkout, git_ceiling)
         try:
             return cls._open_at(path, settings)
-        except OSError as error:
+        except (OSError, state_folder.StateFolderError) as error:
             raise SettingsRefused(core.one_line(f"the ledger folder cannot be opened: {error}")) from error
 
     @classmethod
