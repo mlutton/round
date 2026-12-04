@@ -10,7 +10,7 @@ from pathlib import Path
 
 from treadle.core import ledger as ledger_core
 from treadle.core import place as core
-from treadle.shell import place
+from treadle.shell import place, state_folder
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "repo:acme/widget"
@@ -201,6 +201,64 @@ class OpenPlacesTests(Base):
         self.assertEqual(caught.exception.refusal.code, "cannot_open_places")
 
 
+class RefusalsAreThePlaceModulesOwnTests(Base):
+    def test_a_clones_folder_that_cannot_be_made_has_its_own_code(self):
+        self.state.chmod(0o500)
+        self.addCleanup(self.state.chmod, 0o700)
+        if os.access(self.state, os.W_OK):
+            self.skipTest("permissions are not enforced for this user")
+        with self.assertRaises(place.PlaceError) as caught:
+            place.ensure_clone(self.state, "fixture:fx")
+        self.assertEqual(caught.exception.refusal.code, "cannot_open_clones")
+
+    def test_a_failure_to_make_a_place_other_than_an_existing_one_is_a_place_error(self):
+        from unittest import mock
+
+        folder, commit = self.first("p1")
+        clone = self.state / "clones" / "fixture" / "fx.git"
+        real_mkdir = os.mkdir
+
+        def refuse_p2(name, *args, **kwargs):
+            if name == "p2":
+                raise PermissionError(13, "Permission denied")
+            return real_mkdir(name, *args, **kwargs)
+
+        with mock.patch.object(place.state_folder.os, "mkdir", refuse_p2):
+            with self.assertRaises(place.PlaceError) as caught:
+                place.make_place(self.state, clone, "p2", commit)
+        self.assertEqual(caught.exception.refusal.code, "cannot_make")
+
+    def test_a_link_swapped_into_the_clone_path_is_not_followed_by_the_fixture_snapshot(self):
+        self.first("p1")
+        clone = self.state / "clones" / "fixture" / "fx.git"
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        os.rename(clone, self.root / "moved.git")
+        clone.symlink_to(elsewhere)
+        with self.assertRaises(place.PlaceError):
+            place.snapshot_fixture(self.state, clone, self.items / "fx")
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+
+class SnapshotReferenceTests(Base):
+    def test_a_mount_at_clones_is_refused_on_the_snapshot_path(self):
+        from unittest import mock
+
+        self.first("p1")
+        clone = self.state / "clones" / "fixture" / "fx.git"
+        real = place.state_folder.mount_id
+        patched = lambda fd: real(fd) + 1 if os.readlink(f"/proc/self/fd/{fd}").endswith("/state/clones") else real(fd)
+        with mock.patch.object(place.state_folder, "mount_id", patched):
+            with self.assertRaises(place.PlaceError) as caught:
+                place.snapshot_fixture(self.state, clone, self.items / "fx")
+        self.assertEqual(caught.exception.refusal.code, "other_mount")
+
+    def test_a_clone_outside_the_state_folder_is_refused(self):
+        with self.assertRaises(place.PlaceError) as caught:
+            place.snapshot_fixture(self.state, self.root / "elsewhere.git", self.items / "fx")
+        self.assertEqual(caught.exception.refusal.code, "leaves_folder")
+
+
 class RelativePathTests(Base):
     def test_a_relative_state_and_items_folder_work(self):
         here = os.getcwd()
@@ -335,7 +393,7 @@ class RemovalSafetyTests(Base):
 
         victim = self.make_victim()
         self.first("p4")
-        real = place._remove_entry
+        real = state_folder._remove_entry
         swapped = []
 
         def swap_then_remove(parent_fd, name, root):
@@ -345,7 +403,7 @@ class RemovalSafetyTests(Base):
                 os.symlink(victim, self.state / "places")
             return real(parent_fd, name, root)
 
-        with mock.patch.object(place, "_remove_entry", swap_then_remove):
+        with mock.patch.object(state_folder, "_remove_entry", swap_then_remove):
             place.remove_place(self.state, "p4")
         self.assertEqual((victim / "p4" / "precious").read_text(), "keep\n")
         self.assertFalse((self.state / "places-moved" / "p4").exists())  # it removed its own place
@@ -357,7 +415,7 @@ class RemovalSafetyTests(Base):
         mnt = self.state / "places" / "p1" / "mnt"
         mnt.mkdir()
         (mnt / "inside").write_text("keep\n")
-        with mock.patch.object(place, patched[0], patched[1](self)):
+        with mock.patch.object(state_folder, patched[0], patched[1](self)):
             with self.assertRaises(place.PlaceError) as caught:
                 place.remove_place(self.state, "p1")
         self.assertIn(expect, caught.exception.refusal.message)
@@ -399,12 +457,12 @@ class RemovalSafetyTests(Base):
         self.assertEqual((mnt / "inside").read_text(), "keep\n")
 
     def test_a_folder_on_another_mount_of_the_same_device_is_not_entered(self):
-        real = place._mount_id
-        self._refuses_mnt(("_mount_id", lambda test: lambda fd: real(fd) + 1 if test._is_mnt(fd) else real(fd)), "another mount")
+        real = state_folder.mount_id
+        self._refuses_mnt(("mount_id", lambda test: lambda fd: real(fd) + 1 if test._is_mnt(fd) else real(fd)), "another mount")
 
     def test_an_unreadable_mount_id_refuses_rather_than_goes_on(self):
-        real = place._mount_id
-        self._refuses_mnt(("_mount_id", lambda test: lambda fd: None if test._is_mnt(fd) else real(fd)), "could not be read")
+        real = state_folder.mount_id
+        self._refuses_mnt(("mount_id", lambda test: lambda fd: None if test._is_mnt(fd) else real(fd)), "could not be read")
 
     def test_a_real_bind_mount_is_not_entered(self):
         import shutil as _shutil

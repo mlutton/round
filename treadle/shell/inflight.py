@@ -2,7 +2,7 @@
 
 Every decision (is this line free, open or held; what is abandoned; what lines to
 write; the lock's file name) is made by treadle.core.inflight. This module opens
-the lock file, takes an exclusive flock on it without waiting, reads the ledger
+the lock file (through treadle.shell.state_folder), takes an exclusive flock on it without waiting, reads the ledger
 for the core, and carries out the plan in one ledger write.
 
 The lock is held by the process for the whole pick: the kernel lets it go when
@@ -13,8 +13,6 @@ inherit it, so a pick must not fork without exec. The stored pid and start time
 are never read back to decide anything.
 """
 
-import errno
-import fcntl
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -23,7 +21,8 @@ from pathlib import Path
 
 from treadle.core import inflight as core
 from treadle.core.ledger import Refusal
-from treadle.shell.ledger import LedgerError, Ledger, _ok as _ledger_ok
+from treadle.shell import state_folder
+from treadle.shell.ledger import LedgerError, Ledger, raise_if_refused
 
 
 class LineOpen(LedgerError):
@@ -46,7 +45,7 @@ def _ok(result):
             raise LineHeld(result.message)
         if result.kind == core.BAD_FACT:
             raise InFlightRefused(result.message)
-        _ledger_ok(result)
+        raise_if_refused(result)
     return result
 
 
@@ -54,14 +53,8 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _open_locks_folder(state: Path) -> int:
-    """The state folder's locks/ folder as a descriptor, made if missing; never a link."""
-    folder = state / core.LOCKS
-    try:
-        folder.mkdir(exist_ok=True)
-        return os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    except OSError as error:
-        raise InFlightRefused(f"the locks folder cannot be opened: {error.strerror}") from error
+def _refused(error: state_folder.StateFolderError) -> InFlightRefused:
+    return InFlightRefused(error.refusal.message)
 
 
 LOCK_ATTEMPTS = 3
@@ -75,38 +68,25 @@ def try_lock(state: Path, line: str, _after_open: Callable[[], None] | None = No
     _after_open is for tests: it runs between opening the file and locking it.
     """
     name = _ok(core.lock_file_name(line))
-    folder_fd = _open_locks_folder(state)
     try:
-        for _ in range(LOCK_ATTEMPTS):
-            try:
-                fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=folder_fd)
-            except OSError as error:
-                raise InFlightRefused(f"the lock file cannot be opened: {error.strerror}") from error
-            try:
-                if _after_open is not None:
-                    _after_open()
-                held, at_path = None, None
+        with state_folder.open_state(state) as root, root.descend(core.LOCKS) as locks:  # made if missing, never a link
+            for _ in range(LOCK_ATTEMPTS):
+                fd = locks.open_file(name, os.O_RDWR | os.O_CREAT)
                 try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except OSError as error:
-                    if error.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+                    if _after_open is not None:
+                        _after_open()
+                    if not state_folder.try_flock(fd):
                         os.close(fd)
                         return None
-                    raise InFlightRefused(f"the lock cannot be taken: {error.strerror}") from error
-                held = os.fstat(fd)
-                try:
-                    found = os.stat(name, dir_fd=folder_fd, follow_symlinks=False)
-                    at_path = (found.st_dev, found.st_ino)
-                except FileNotFoundError:
-                    at_path = None
-            except BaseException:
+                    held, at_path = state_folder.identity(fd), locks.identity_of(name)
+                except BaseException:
+                    os.close(fd)
+                    raise
+                if core.same_file(held, at_path):
+                    return fd
                 os.close(fd)
-                raise
-            if core.same_file((held.st_dev, held.st_ino), at_path):
-                return fd
-            os.close(fd)
-    finally:
-        os.close(folder_fd)
+    except state_folder.StateFolderError as error:
+        raise _refused(error) from error
     raise InFlightRefused("the lock file keeps being removed or replaced; no lock was taken")
 
 

@@ -21,7 +21,7 @@ import re
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
-from treadle.core import ledger
+from treadle.core import ledger, state_folder
 
 FORM, UNSAFE, MISMATCH, FAILED = "form", "unsafe", "mismatch", "failed"
 
@@ -55,14 +55,9 @@ GIT_OPTIONS = (
 git_environment = ledger.git_environment  # the caller's GIT_ variables dropped, git's own config off
 
 
-@dataclass(frozen=True)
-class Refusal:
-    kind: str
-    code: str
-    message: str
+Refusal = state_folder.Refusal  # one refusal type for the state folder and for places
 
-
-def _refuse(kind: str, code: str, message: str) -> Refusal:
+def refuse(kind: str, code: str, message: str) -> Refusal:
     return Refusal(kind, code, ledger.one_line(message))
 
 
@@ -71,13 +66,13 @@ def _refuse(kind: str, code: str, message: str) -> Refusal:
 
 def check_commit(commit: object) -> Refusal | None:
     if not isinstance(commit, str) or not COMMIT.fullmatch(commit):
-        return _refuse(FORM, "bad_commit", f"a commit must be 40 lower-case hex characters: {commit!r}")
+        return refuse(FORM, "bad_commit", f"a commit must be 40 lower-case hex characters: {commit!r}")
     return None
 
 
 def check_place_id(place_id: object) -> Refusal | None:
     if not isinstance(place_id, str) or not PLACE_ID.fullmatch(place_id):
-        return _refuse(FORM, "bad_place_id", f"a place id must be 1 to 80 characters of a-z, 0-9 and -: {place_id!r}")
+        return refuse(FORM, "bad_place_id", f"a place id must be 1 to 80 characters of a-z, 0-9 and -: {place_id!r}")
     return None
 
 
@@ -85,7 +80,7 @@ def clone_folder(repository: object) -> str | Refusal:
     """The bare clone's folder under the state folder, for a repository in its fixed form."""
     refusal = ledger.check_form("repository", repository)
     if refusal:
-        return _refuse(FORM, refusal.code, refusal.message)
+        return refuse(FORM, refusal.code, refusal.message)
     kind, _, rest = str(repository).partition(":")
     return f"{CLONES}/{'repo' if kind == 'repo' else 'fixture'}/{rest}.git"
 
@@ -94,10 +89,10 @@ def remote_for(repository: object) -> str | Refusal:
     """Where a `repo:` form is fetched from. A fixture has no remote: its files are the source."""
     refusal = ledger.check_form("repository", repository)
     if refusal:
-        return _refuse(FORM, refusal.code, refusal.message)
+        return refuse(FORM, refusal.code, refusal.message)
     kind, _, rest = str(repository).partition(":")
     if kind != "repo":
-        return _refuse(FORM, "no_remote", f"{repository} has no remote")
+        return refuse(FORM, "no_remote", f"{repository} has no remote")
     return f"https://github.com/{rest}.git"
 
 
@@ -134,32 +129,32 @@ def source_of(place: Mapping, outcome_repository: str | None = None) -> Source |
     the line of work as `outcome_repository`.
     """
     if not isinstance(place, Mapping):
-        return _refuse(FORM, "bad_place", "place must be an object")
+        return refuse(FORM, "bad_place", "place must be an object")
     given = [name for name in ("fixture", "repository", "outcome") if place.get(name) is not None]
     if len(given) != 1:
-        return _refuse(FORM, "bad_place", f"place must give exactly one of fixture, repository and outcome; it gives {given or 'none'}")
+        return refuse(FORM, "bad_place", f"place must give exactly one of fixture, repository and outcome; it gives {given or 'none'}")
     name = given[0]
     if name == "fixture":
         form = f"fixture:{place['fixture']}"
         refusal = ledger.check_form("repository", form)
-        return _refuse(FORM, refusal.code, refusal.message) if refusal else Source(form, None, str(place["fixture"]))
+        return refuse(FORM, refusal.code, refusal.message) if refusal else Source(form, None, str(place["fixture"]))
     if name == "repository":
         value = place["repository"]
         if not isinstance(value, Mapping):
-            return _refuse(FORM, "bad_place", "place.repository must be an object")
+            return refuse(FORM, "bad_place", "place.repository must be an object")
         refusal = ledger.check_form("repository", value.get("name")) or check_commit(value.get("commit"))
         if refusal:
-            return _refuse(FORM, refusal.code, refusal.message)
+            return refuse(FORM, refusal.code, refusal.message)
         return Source(value["name"], value["commit"])
     value = place["outcome"]
     if not isinstance(value, Mapping):
-        return _refuse(FORM, "bad_place", "place.outcome must be an object")
+        return refuse(FORM, "bad_place", "place.outcome must be an object")
     refusal = check_commit(value.get("closing_commit")) or (
         ledger.check_form("repository", outcome_repository) if outcome_repository is not None else
-        _refuse(FORM, "no_repository", "an earlier outcome needs the repository of its line of work")
+        refuse(FORM, "no_repository", "an earlier outcome needs the repository of its line of work")
     )
     if refusal:
-        return _refuse(FORM, refusal.code, refusal.message)
+        return refuse(FORM, refusal.code, refusal.message)
     return Source(str(outcome_repository), value["closing_commit"])
 
 
@@ -203,7 +198,7 @@ def fetch_closing_args(place: str, run_id: str, closing: str) -> tuple[str, ...]
 def check_head(head: str | None, closing: str) -> Refusal | None:
     """The guard: what the reference (or a place's head) leads to must be the closing commit."""
     if head != closing:
-        return _refuse(
+        return refuse(
             MISMATCH,
             "head_is_not_closing_commit",
             f"the head is {head!r}, not the closing commit {closing}",
@@ -212,16 +207,13 @@ def check_head(head: str | None, closing: str) -> Refusal | None:
 
 
 def git_failure(command: str, stderr: str) -> Refusal:
-    return _refuse(FAILED, "git_failed", f"git {command} failed: {stderr.strip()}")
+    return refuse(FAILED, "git_failed", f"git {command} failed: {stderr.strip()}")
 
 
 # Removal
 
 
-@dataclass(frozen=True)
-class Removal:
-    name: str
-    action: str  # "tree": a real folder, removed entry by entry; "unlink": a link or file, removed itself
+Removal = state_folder.Removal
 
 
 def plan_removal(name: object, kind: str) -> Removal | Refusal:
@@ -233,44 +225,22 @@ def plan_removal(name: object, kind: str) -> Removal | Refusal:
     refusal = check_place_id(name)
     if refusal:
         return refusal
-    if kind == "missing":
-        return _refuse(UNSAFE, "not_there", f"{name} is not there")
-    return Removal(str(name), "tree" if kind == "folder" else "unlink")
+    return state_folder.plan_removal(name, kind)
 
 
-def parse_mount_id(fdinfo: str) -> int | None:
-    """The `mnt_id` line of a descriptor's /proc fdinfo text, or None when it is not there."""
-    for line in fdinfo.splitlines():
-        name, _, value = line.partition(":")
-        if name == "mnt_id" and value.strip().isdigit():
-            return int(value)
-    return None
+parse_mount_id = state_folder.parse_mount_id  # decided with the state folder's removal
+plan_entry = state_folder.plan_entry
+relative_to = state_folder.relative_to
 
 
-def plan_entry(
-    kind: str, device: int, places_device: int, mount_id: int | None, places_mount_id: int | None
-) -> str | Refusal:
-    """What to do with an entry met while removing a place: "descend" into a folder, or "unlink" anything else.
+def refusal_for(refusal: Refusal, folder: str) -> Refusal:
+    """A state-folder refusal, as the place module reports it: a folder that could not be opened names which one.
 
-    A folder on another device, or on another mount (a bind mount has the same device), is never
-    entered. If a mount id could not be read, the folder is not entered either.
+    `folder` is `places` or `clones`; its code becomes `cannot_open_places` or `cannot_open_clones`.
     """
-    if kind != "folder":
-        return "unlink"
-    if device != places_device:
-        return _refuse(UNSAFE, "other_device", "a folder on another device is inside the place; it is not entered")
-    if mount_id is None or places_mount_id is None:
-        return _refuse(UNSAFE, "mount_unknown", "the mount of a folder inside the place could not be read; it is not entered")
-    if mount_id != places_mount_id:
-        return _refuse(UNSAFE, "other_mount", "a folder on another mount is inside the place; it is not entered")
-    return "descend"
-
-
-def open_failure(path: str, errno_name: str | None, why: str) -> Refusal:
-    """Why the places folder could not be opened: a link or a non-folder, or whatever the system said."""
-    if errno_name in ("ELOOP", "ENOTDIR"):
-        return _refuse(UNSAFE, "not_a_folder", f"{path} must be a real folder, not a link or a file")
-    return _refuse(FAILED, "cannot_open_places", f"{path} could not be opened: {why}")
+    if refusal.code == "cannot_open":
+        return Refusal(refusal.kind, f"cannot_open_{folder}", refusal.message)
+    return refusal
 
 
 def check_reference_unused(existing: str | None, closing: str, reference: str) -> Refusal | None:
@@ -281,7 +251,7 @@ def check_reference_unused(existing: str | None, closing: str, reference: str) -
     """
     if existing is None or existing == closing:
         return None
-    return _refuse(MISMATCH, "run_id_reused", f"{reference} already leads to {existing}; a run id is used once")
+    return refuse(MISMATCH, "run_id_reused", f"{reference} already leads to {existing}; a run id is used once")
 
 
 @dataclass(frozen=True)
