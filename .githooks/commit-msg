@@ -4,7 +4,8 @@
 # Switch on, once per clone:
 #   git config core.hooksPath .githooks
 #   git config treadle.privateScan <path to the private-text scan>
-# Not covered: git commit --no-verify, and commits made by rebase or cherry-pick.
+# Not covered: git commit --no-verify, and commits made by rebase or cherry-pick (a merge commit's
+# message is covered).
 
 scan=$(git config treadle.privateScan)
 if [ -z "$scan" ] || [ ! -f "$scan" ] || [ ! -x "$scan" ]; then

@@ -112,6 +112,79 @@ class HookTests(unittest.TestCase):
         self.git("rm", "-q", "a.txt")
         self.assertEqual(self.commit("remove it").returncode, 0)
 
+    def staged_marker_named(self, name):
+        self.write("x.txt", "fine\n")
+        self.write(name, f"{MARKER}\n")
+        self.git("add", "--", "x.txt", name)
+
+    def assert_refused_for_name(self, name):
+        self.staged_marker_named(name)
+        done = self.commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+
+    def test_a_name_with_a_double_quote_is_scanned(self):
+        self.assert_refused_for_name('q"uote.txt')
+
+    def test_a_name_with_a_backslash_is_scanned(self):
+        self.assert_refused_for_name("back\\slash.txt")
+
+    def test_a_name_with_a_tab_is_scanned(self):
+        self.assert_refused_for_name("tab\tname.txt")
+
+    def test_a_name_with_a_newline_is_scanned(self):
+        self.assert_refused_for_name("new\nline.txt")
+
+    def test_a_name_with_glob_characters_beside_a_clean_file_is_scanned(self):
+        self.assert_refused_for_name("[x].txt")
+
+    def test_a_binary_staged_file_is_refused_by_a_scan_that_refuses_it(self):
+        self.scan.write_text("#!/bin/sh\ncat >/dev/null\nexit 3\n")
+        self.write("a.txt", "fine\n")
+        self.git("add", "a.txt")
+        self.assertNotEqual(self.commit().returncode, 0)
+
+    def test_pre_commit_alone_refuses_with_the_key_unset(self):
+        self.git("config", "--unset", "treadle.privateScan")
+        self.write("a.txt", "fine\n")
+        self.git("add", "a.txt")
+        done = subprocess.run(
+            [str(HOOKS / "pre-commit")], cwd=self.repo, env=dict(self.env), text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("treadle.privateScan", done.stdout)
+
+    def side_branch_with(self, text):
+        """Commit a.txt on a side branch (hooks off), then a different file on main."""
+        self.write("base.txt", "base\n")
+        self.git("add", "base.txt")
+        self.assertEqual(self.commit("base").returncode, 0)
+        self.git("checkout", "-q", "-b", "side")
+        self.write("a.txt", text)
+        self.git("add", "a.txt")
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "side")
+        self.git("checkout", "-q", "-")
+        self.write("b.txt", "main\n")
+        self.git("add", "b.txt")
+        self.assertEqual(self.commit("main").returncode, 0)
+
+    def test_a_merge_bringing_in_a_marker_is_refused(self):
+        self.side_branch_with(f"{MARKER}\n")
+        done = self.git("merge", "--no-edit", "side", check=False)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("a.txt", done.stdout)
+
+    def test_a_merge_with_a_clean_file_passes(self):
+        self.side_branch_with("fine\n")
+        self.assertEqual(self.git("merge", "--no-edit", "side", check=False).returncode, 0)
+
+    def test_a_merge_with_a_user_email_that_is_not_noreply_is_refused(self):
+        self.side_branch_with("fine\n")
+        self.git("config", "user.email", "someone@example.com")
+        done = self.git("merge", "--no-edit", "side", check=False)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("no-reply", done.stdout)
+
     def test_a_marker_in_the_message_is_refused(self):
         self.write("a.txt", "fine\n")
         self.git("add", "a.txt")

@@ -12,6 +12,8 @@ import ast
 import importlib
 import importlib.util
 import pkgutil
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -80,24 +82,29 @@ def bad_imports(source, package, filename="<source>"):
     return messages
 
 
+def problems_in(names):
+    """Messages for every module of `names` that does not import, or has a bad function import."""
+    problems = []
+    for name in names:
+        try:
+            importlib.import_module(name)
+        except Exception as error:
+            problems.append(f"{name}: does not import: {error}")
+            continue
+        spec = importlib.util.find_spec(name)
+        if not spec or not spec.origin or not spec.origin.endswith(".py"):
+            continue
+        path = Path(spec.origin)
+        shown = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+        problems.extend(bad_imports(path.read_text(encoding="utf-8"), spec.parent, shown))
+    return problems
+
+
 class EveryImportResolves(unittest.TestCase):
     def test_every_module_imports_and_every_function_import_resolves(self):
-        problems = []
         names = module_names()
         self.assertIn("treadle.core.schema", names)
-        for name in names:
-            try:
-                importlib.import_module(name)
-            except Exception as error:
-                problems.append(f"{name}: does not import: {error}")
-                continue
-            spec = importlib.util.find_spec(name)
-            if not spec or not spec.origin or not spec.origin.endswith(".py"):
-                continue
-            path = Path(spec.origin)
-            shown = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
-            source = path.read_text(encoding="utf-8")
-            problems.extend(bad_imports(source, spec.parent, shown))
+        problems = problems_in(names)
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
 
@@ -118,6 +125,36 @@ class TheCheckCatchesBadImports(unittest.TestCase):
     def test_a_missing_relative_name_is_found(self):
         source = "def f():\n    from .core import no_such_name\n"
         self.assertEqual(len(bad_imports(source, "treadle", "x.py")), 1)
+
+    def test_a_bad_import_under_if_try_or_with_in_a_function_is_found(self):
+        for wrapper in ("if True:", "try:", "with open(__file__):"):
+            with self.subTest(wrapper):
+                source = f"def f():\n    {wrapper}\n        import treadle_no_such_module\n"
+                if wrapper == "try:":
+                    source += "    finally:\n        pass\n"
+                self.assertEqual(len(bad_imports(source, "treadle", "x.py")), 1)
+
+    def test_a_bad_import_in_a_nested_function_is_found(self):
+        source = "def f():\n    def g():\n        import treadle_no_such_module\n"
+        self.assertEqual(len(bad_imports(source, "treadle", "x.py")), 1)
+
+    def test_a_module_that_does_not_import_is_reported(self):
+        found = problems_in(["treadle_no_such_module_at_all"])
+        self.assertEqual(len(found), 1)
+        self.assertIn("does not import", found[0])
+
+    def test_a_submodule_not_yet_imported_resolves_as_a_from_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            package = Path(folder) / "treadle_tmp_pkg"
+            package.mkdir()
+            (package / "__init__.py").write_text("")
+            (package / "sub.py").write_text("")
+            sys.path.insert(0, folder)
+            self.addCleanup(sys.path.remove, folder)
+            self.addCleanup(lambda: [sys.modules.pop(k) for k in list(sys.modules) if k.startswith("treadle_tmp_pkg")])
+            importlib.invalidate_caches()
+            source = "def f():\n    from treadle_tmp_pkg import sub\n"
+            self.assertEqual(bad_imports(source, "treadle", "x.py"), [])
 
     def test_good_imports_and_top_level_ones_pass(self):
         source = (
