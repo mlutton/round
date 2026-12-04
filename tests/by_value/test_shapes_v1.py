@@ -168,10 +168,16 @@ class ItemRejected(unittest.TestCase):
                 self.assertNotEqual(item_problems(put(ITEM, path, value)), [])
 
     def test_unknown_fields_are_refused(self):
-        for path in (["vendor"], ["steps", 0, "model"], ["steps", 0, "by"], ["place", "base_commit"], ["steps", 0, "mark"]):
+        table = [
+            (["vendor"], "vendor is not a field of it"),
+            (["steps", 0, "model"], "steps[0].model is not a field of it"),
+            (["steps", 0, "by"], "steps[0].by is not a field of it"),
+            (["place", "base_commit"], "place.base_commit is not a field of it"),
+            (["steps", 0, "mark"], "steps[0].mark is not a field of it"),
+        ]
+        for path, expected in table:
             with self.subTest(path=path):
-                found = item_problems(put(ITEM, path, "x"))
-                self.assertEqual(found, [f"{'.'.join(str(p) for p in path[:-1]) + '.' if len(path) > 1 else ''}{path[-1]} is not a field of it".replace("steps.0", "steps[0]")])
+                self.assertEqual(item_problems(put(ITEM, path, "x")), [expected])
 
     def test_wrong_forms(self):
         table = [
