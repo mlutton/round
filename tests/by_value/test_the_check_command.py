@@ -28,6 +28,8 @@ class CheckCommand(unittest.TestCase):
             shutil.copytree(ROOT / name, self.copy / name, ignore=ignore)
         # The copy must not hold this file: a stage that ran the whole suite there would run it again.
         (self.copy / "tests" / "by_value" / Path(__file__).name).unlink()
+        # The running Python need not be one the repository lists.
+        self.list_versions(MINE)
 
     def run_check(self, *args, one_python=True, path=None):
         env = {"PATH": path or os.environ["PATH"], "PYTHON": sys.executable}
@@ -69,7 +71,7 @@ class CheckCommand(unittest.TestCase):
         """A `pythonX.Y` that answers the version probe as that version, marks the tests it runs
         and otherwise is this interpreter."""
         bin_folder = Path(self.tmp.name) / "a bin"
-        bin_folder.mkdir()
+        bin_folder.mkdir(exist_ok=True)
         script = bin_folder / f"python{version}"
         script.write_text(
             f'#!/bin/sh\nif [ "$1" = -c ]; then echo {version}; exit 0; fi\n'
@@ -80,9 +82,11 @@ class CheckCommand(unittest.TestCase):
 
     def test_each_other_listed_version_gets_a_pass_of_its_own(self):
         self.small_suite("pass")
-        self.list_versions(MINE, "3.99")
+        self.list_versions(MINE, "3.98", "3.99")
+        self.stand_in("3.98")
         done = self.run_check(one_python=False, path=self.stand_in("3.99"))
         self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertIn("tests on 3.98: passed", done.stdout)
         self.assertIn("tests on 3.99: passed", done.stdout)
         self.assertNotIn(f"tests on {MINE}", done.stdout)
 
@@ -100,6 +104,19 @@ class CheckCommand(unittest.TestCase):
         self.assertIn("Python 3.99 is not installed", done.stdout)
         self.assertIn("uv python install 3.99", done.stdout)
         self.assertNotIn("passed", done.stdout)
+
+    def test_a_job_for_one_version_says_the_others_were_not_run(self):
+        self.small_suite("pass")
+        self.list_versions(MINE, "3.99")
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertIn("other listed versions: not run", done.stdout)
+
+    def test_a_blank_version_list_stops_the_check(self):
+        self.list_versions("   ")
+        done = self.run_check(one_python=False)
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertIn("missing or empty", done.stdout)
 
     def test_a_job_for_one_version_refuses_a_version_that_is_not_listed(self):
         self.list_versions("3.99")

@@ -10,16 +10,17 @@
 #   tests    python3 -m unittest discover -s tests/by_value (the whole suite; it runs the two
 #            above again, which is accepted)
 #   tests on X.Y   the same whole suite once more for each other version in checks/python-versions
+# Each prints "<stage>: passed" or "<stage>: failed" (a failed stage's own output goes to
+# standard error), then a last line "check: passed" or "check: failed: <stage>".
+# Each runs in a subshell under `ulimit -f 200000` and `ulimit -v 4000000`, and under `timeout`.
 #
 # checks/python-versions names the supported versions, one X.Y a line; the hosted workflow reads
 # the same file and runs one job per version. A listed version's interpreter is pythonX.Y on PATH,
 # else what `uv python find` finds installed (nothing is downloaded). Every one is looked for
 # before the first stage; one that is missing ends the check with exit 2, never a skip.
 # TREADLE_CHECK_ONE_PYTHON=1 (the hosted job, one per version) runs only $PYTHON, whose version
-# must then be in the file.
-# Each prints "<stage>: passed" or "<stage>: failed" (a failed stage's own output goes to
-# standard error), then a last line "check: passed" or "check: failed: <stage>".
-# Each runs in a subshell under `ulimit -f 200000` and `ulimit -v 4000000`, and under `timeout`.
+# must then be in the file, and a line says the other versions were not run.
+#
 # Needs every listed Python (PYTHON overrides python3 for the first pass), sh and coreutils; uv
 # only to find an interpreter that is not on PATH; no network.
 #
@@ -27,14 +28,14 @@
 # exits 5 after running nothing; this line does not rest on that.
 #
 # Time budget: the whole suite takes about 20 seconds locally for each version (as of
-# 2026-12-04); the budget is
-# 300 seconds per stage, for a slow hosted runner.
+# 2026-12-04); the budget is 300 seconds per stage, for a slow hosted runner.
 #
 # Exit codes:
 #   0  every stage passed
 #   1  a stage failed (the last line names it)
 #   2  the check could not run (a limit cannot be set, Python is under 3.12, no timeout, no
-#      version list, a listed Python is missing); one line says why
+#      version list, a listed Python is missing, or in one-version mode $PYTHON is not listed); one
+#      line says why
 #   3  an argument was given
 
 BUDGET_SECONDS=300
@@ -73,7 +74,7 @@ find_python() {
 }
 
 versions=$(cat checks/python-versions 2>/dev/null)
-[ -n "$versions" ] || { echo "check: could not run: checks/python-versions is missing or empty"; exit 2; }
+[ -n "$(printf '%s' "$versions" | tr -d '[:space:]')" ] || { echo "check: could not run: checks/python-versions is missing or empty"; exit 2; }
 mine=$(minor_of "$PYTHON")
 others=
 if [ "${TREADLE_CHECK_ONE_PYTHON:-}" = 1 ]; then
@@ -132,4 +133,7 @@ for other in $others; do
     PYTHON=${other#*=}
     stage "tests on ${other%%=*}" discover -s tests/by_value
 done
+if [ "${TREADLE_CHECK_ONE_PYTHON:-}" = 1 ]; then
+    echo "other listed versions: not run (TREADLE_CHECK_ONE_PYTHON=1)"
+fi
 echo "check: passed"
