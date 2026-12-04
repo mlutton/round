@@ -204,6 +204,14 @@ class HeldTests(Base):
         with self.assertRaises(LineHeld):
             self.begin("cc", clock=fixed)
 
+    def test_a_pick_folder_moved_by_hand_is_not_lost_from_the_order(self):
+        with self.begin("old"):
+            self.end("old", "ejected")
+        git(self.ledger.path, "mv", "picks/old", "picks/moved")
+        git(self.ledger.path, "-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-q", "-m", "move")
+        self.assertEqual(self.ledger.pick_order(), ["moved"])
+        self.assertEqual(line_report(self.ledger, self.state, LINE)[0], "held")
+
     def test_in_one_second_fix_counts_follow_the_ledger_order(self):
         fixed = lambda: "2026-12-03T10:00:00Z"
         for name, ending in (("zz", "fix"), ("mm", "pass"), ("aa", "fix")):

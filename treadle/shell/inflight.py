@@ -82,21 +82,26 @@ def try_lock(state: Path, line: str, _after_open: Callable[[], None] | None = No
                 fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=folder_fd)
             except OSError as error:
                 raise InFlightRefused(f"the lock file cannot be opened: {error.strerror}") from error
-            if _after_open is not None:
-                _after_open()
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as error:
+                if _after_open is not None:
+                    _after_open()
+                held, at_path = None, None
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError as error:
+                    if error.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
+                        os.close(fd)
+                        return None
+                    raise InFlightRefused(f"the lock cannot be taken: {error.strerror}") from error
+                held = os.fstat(fd)
+                try:
+                    found = os.stat(name, dir_fd=folder_fd, follow_symlinks=False)
+                    at_path = (found.st_dev, found.st_ino)
+                except FileNotFoundError:
+                    at_path = None
+            except BaseException:
                 os.close(fd)
-                if error.errno in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EACCES):
-                    return None
-                raise InFlightRefused(f"the lock cannot be taken: {error.strerror}") from error
-            held = os.fstat(fd)
-            try:
-                found = os.stat(name, dir_fd=folder_fd, follow_symlinks=False)
-                at_path = (found.st_dev, found.st_ino)
-            except FileNotFoundError:
-                at_path = None
+                raise
             if core.same_file((held.st_dev, held.st_ino), at_path):
                 return fd
             os.close(fd)
