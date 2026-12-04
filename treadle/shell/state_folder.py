@@ -1,7 +1,8 @@
 """The one way Treadle works under its state folder: the effects of the decisions in `treadle.core.state_folder`.
 
 Everything Treadle opens, makes, lists, locks or removes under the state folder (`clones/`,
-`places/`, `locks/`, and anything else there) goes through here, and no other shell module calls
+`places/`, `locks/`, and anything else there) goes through here (`real_path`, `kind_of` and `is_folder` are
+also offered for other paths, which then need no listing), and no other shell module calls
 the file-system functions this module wraps (a test reads the source to hold that).
 
 How it is safe:
