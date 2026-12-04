@@ -1,0 +1,423 @@
+"""Tests of treadle.core.shuttle, by value: no temporary folder, no process, no clock.
+
+The records under tests/data/shuttle were left by Shuttle's command driver, run with Shuttle's
+`main` of 2026-12-03 (record version 12): a plain command that ends with exit code 0, a plain
+command that ends with exit code 3 and writes to both output streams, a build run that changed one
+file and kept a statement, a build run whose program was not found, and a judge run that kept a
+statement. They are saved as Shuttle wrote them, with three substitutions so no path or host name
+of the machine that made them is kept: the folder the records were written to is `{records}`, the
+host name is `example-host`, and the program path in one reason text is `{program}`. The kept files
+(output, statement) are byte for byte what Shuttle kept, so every hash in a record holds.
+
+This file reads those bytes once, at import, and hands them to the core as values: the record's
+bytes, and each kept file's bytes fed to a `Reading` as the shell would feed them.
+"""
+
+import ast
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "tests/data/shuttle"
+sys.path.insert(0, str(ROOT))
+
+from treadle.core import shuttle as core  # noqa: E402
+
+FOLDER = "/records"
+
+
+def load(name: str) -> tuple[dict, dict]:
+    """A saved set: the record as a dict (the records folder put in place) and the kept files' bytes by path."""
+    record, files = None, {}
+    for source in sorted((DATA / name).iterdir()):
+        if source.name.endswith(".outcome.json"):
+            record = json.loads(source.read_text().replace("{records}", FOLDER))
+        else:
+            files[f"{FOLDER}/{source.name}"] = source.read_bytes()
+    return record, files
+
+
+SETS = {name: load(name) for name in sorted(p.name for p in DATA.iterdir())}
+
+
+def encode(record) -> bytes:
+    return json.dumps(record).encode()
+
+
+def readings_for(plan: core.Plan, files: dict) -> dict:
+    """What the shell would hand back: each wanted file fed to a `Reading` in small blocks, or unreadable."""
+    readings = {}
+    for want in plan.wanted:
+        data = files.get(want.path)
+        if data is None:
+            readings[want.role] = core.Unreadable("FileNotFoundError")
+            continue
+        reading = core.Reading(want.keep, want.limit)
+        for at in range(0, len(data), 7):
+            if not reading.add(data[at : at + 7]):
+                break
+        readings[want.role] = reading
+    return readings
+
+
+def judge(record, files: dict, capped: bool = False) -> core.Result:
+    data = record if isinstance(record, bytes) else encode(record)
+    plan = core.judge_record(data, f"{FOLDER}/x.outcome.json")
+    return core.finish(plan, readings_for(plan, files), capped)
+
+
+def edited(name: str, change) -> tuple[dict, dict]:
+    record, files = load(name)
+    change(record)
+    return record, files
+
+
+class Refused(unittest.TestCase):
+    def refused(self, kind: str, record, files: dict | None = None) -> core.RecordRefused:
+        with self.assertRaises(core.RecordRefused) as caught:
+            judge(record, files or {})
+        self.assertEqual(caught.exception.kind, kind)
+        return caught.exception
+
+
+class ReadRealRecords(unittest.TestCase):
+    def test_plain_exit_0(self):
+        result = judge(*SETS["plain-exit-0"])
+        self.assertEqual((result.ending, result.exit_code, result.changed_nothing), ("ended_by_itself", 0, True))
+        self.assertEqual(result.commit_before, result.commit_after)
+        self.assertRegex(result.commit_after, r"^[0-9a-f]{40}$")
+        self.assertIsNone(result.statement)
+        self.assertEqual(result.output_tail, "")
+        self.assertEqual(result.record_sha256, core.sha256_bytes(encode(SETS["plain-exit-0"][0])))
+        self.assertEqual(result.record_path, f"{FOLDER}/x.outcome.json")
+
+    def test_plain_exit_3_keeps_both_streams(self):
+        result = judge(*SETS["plain-exit-3"])
+        self.assertEqual((result.ending, result.exit_code), ("ended_by_itself", 3))
+        self.assertEqual(result.output_tail, "err-text\nout-text\n")
+
+    def test_build_done_has_the_statement_and_the_change(self):
+        result = judge(*SETS["build-done"])
+        self.assertEqual((result.ending, result.exit_code, result.changed_nothing), ("ended_by_itself", 0, False))
+        self.assertNotEqual(result.commit_before, result.commit_after)
+        self.assertEqual((result.files_added, result.files_changed, result.files_deleted), (0, 1, 0))
+        self.assertEqual(result.statement_state, "right_shape")
+        self.assertEqual(result.statement["claim"], "done")
+        self.assertEqual(set(result.reference_hashes), {"roles-builder-how-to-hand-back", "roles-builder-what-a-builder-does", "models-stand-in-wording"})
+        self.assertEqual(result.statement_path, f"{FOLDER}/slugify-r04.statement.kept")
+
+    def test_build_that_could_not_start(self):
+        result = judge(*SETS["build-could-not-start"])
+        self.assertEqual((result.ending, result.reason, result.exit_code), ("could_not_start", "tool_not_installed", None))
+        self.assertIsNone(result.commit_after)
+        self.assertIsNone(result.statement)
+
+    def test_judge_done_has_the_statement(self):
+        result = judge(*SETS["judge-done"])
+        self.assertEqual(result.ending, "ended_by_itself")
+        self.assertTrue(result.statement["summary"].startswith("VERDICT: "))
+        self.assertIsInstance(result.statement["not_done_as_asked"], list)
+
+    def test_the_plan_names_the_kept_files_and_how_much_of_each(self):
+        plan = core.judge_record(encode(SETS["build-done"][0]))
+        self.assertEqual([w.role for w in plan.wanted], ["standard error", "standard output", "statement"])
+        self.assertEqual([(w.keep, w.limit) for w in plan.wanted], [(core.TAIL_BYTES, None), (core.TAIL_BYTES, None), (None, core.STATEMENT_CAP)])
+        self.assertEqual(core.judge_record(encode(SETS["build-could-not-start"][0])).wanted, ())
+
+    def test_capped_is_passed_on(self):
+        self.assertTrue(judge(*SETS["plain-exit-0"], capped=True).stopped_by_cap)
+        self.assertFalse(judge(*SETS["plain-exit-0"]).stopped_by_cap)
+
+
+class RefusedRecords(Refused):
+    def test_not_json(self):
+        for data in (b"", b"{", b"not json at all", b"\xff"):
+            self.refused(core.NOT_JSON, data)
+
+    def test_json_that_is_not_a_record_has_no_version(self):
+        for data in (b"[]", b"12", b"null", b'{"header": []}', b"{}"):
+            self.refused(core.UNKNOWN_VERSION, data)
+
+    def test_unknown_versions(self):
+        for version in (0, 1, 11, 13, "12", 12.0, True, None, [12]):
+            self.refused(core.UNKNOWN_VERSION, *edited("plain-exit-0", lambda d, v=version: d["header"].update(record_version=v)))
+
+    def test_version_is_refused_before_any_other_field_is_read(self):
+        def change(data):
+            data["header"]["record_version"] = 13
+            data["receipt"] = "this is not a receipt"
+
+        self.refused(core.UNKNOWN_VERSION, *edited("build-done", change))
+
+    def test_version_is_refused_before_kept_files_are_looked_at(self):
+        record, _ = edited("build-done", lambda d: d["header"].update(record_version=13))
+        self.refused(core.UNKNOWN_VERSION, record, {})
+
+    def test_receipt_that_is_not_an_object(self):
+        for receipt in ("text", [], None, 3):
+            self.refused(core.MALFORMED, *edited("plain-exit-0", lambda d, r=receipt: d.update(receipt=r)))
+
+    def test_version_12_without_the_parts_the_module_reads(self):
+        header = {"record_version": 12}
+        for data in ({"header": header}, {"header": header, "receipt": {}}, {"header": header, "receipt": {"ending": {}, "execution": {}, "executor": {}}}):
+            self.refused(core.MALFORMED, data)
+
+    def test_no_ending_word(self):
+        for pair in ({"state": "none", "value": None}, {"state": "value", "value": {"x": 1}}, {"state": "value", "value": 5}):
+            self.refused(core.MALFORMED, *edited("plain-exit-0", lambda d, p=pair: d["receipt"]["ending"].update(ending=p)))
+
+    def test_a_field_of_the_wrong_type(self):
+        changes = (
+            ("execution", "exit_code", "3"),
+            ("execution", "exit_code", True),
+            ("execution", "changed_nothing", 1),
+            ("execution", "fingerprint_after", 7),
+            ("execution", "reference_hashes", ["x"]),
+            ("ending", "reason_text", {"a": 1}),
+        )
+        for part, name, value in changes:
+            self.refused(core.MALFORMED, *edited("plain-exit-0", lambda d, a=(part, name, value): d["receipt"][a[0]].update({a[1]: {"state": "value", "value": a[2]}})))
+
+    def test_a_field_that_is_missing(self):
+        self.refused(core.MALFORMED, *edited("plain-exit-0", lambda d: d["receipt"]["execution"].pop("exit_code")))
+
+    def test_kept_file_named_without_its_hash(self):
+        self.refused(core.MALFORMED, *edited("plain-exit-3", lambda d: d["receipt"]["execution"]["standard_output_kept"]["value"].pop("hash")))
+
+    def test_statement_of_the_right_shape_without_a_place_or_a_hash(self):
+        self.refused(core.MALFORMED, *edited("build-done", lambda d: d["receipt"]["executor"].update(statement_location={"state": "none", "value": None})))
+        self.refused(core.MALFORMED, *edited("build-done", lambda d: d["receipt"]["executor"].update(statement_hash={"state": "none", "value": None})))
+
+    def test_a_deeply_nested_record(self):
+        self.refused(core.NOT_JSON, b"[" * 100000)
+
+    def test_a_record_too_large(self):
+        with mock.patch.object(core, "RECORD_CAP", 10):
+            self.refused(core.MALFORMED, *SETS["plain-exit-0"])
+
+    def test_the_record_gone_is_its_own_kind(self):
+        self.assertEqual(core.record_unreadable("FileNotFoundError").kind, core.RECORD_MISSING)
+
+
+class RefusedKeptFiles(Refused):
+    def with_file(self, name: str, path: str, data):
+        record, files = load(name)
+        files = dict(files)
+        if data is None:
+            files.pop(path)
+        else:
+            files[path] = data
+        return record, files
+
+    def statement_with(self, text: bytes):
+        record, files = load("build-done")
+        record["receipt"]["executor"]["statement_hash"]["value"] = core.sha256_bytes(text)
+        files[f"{FOLDER}/slugify-r04.statement.kept"] = text
+        return record, files
+
+    def test_statement_hash_mismatch(self):
+        self.refused(core.HASH_MISMATCH, *self.with_file("build-done", f"{FOLDER}/slugify-r04.statement.kept", b'{"claim": "done"}'))
+
+    def test_standard_output_hash_mismatch(self):
+        self.refused(core.HASH_MISMATCH, *self.with_file("plain-exit-3", f"{FOLDER}/plain-r01.standard-output.kept", b"changed\n"))
+
+    def test_standard_error_hash_mismatch(self):
+        old = SETS["plain-exit-3"][1][f"{FOLDER}/plain-r01.standard-error.kept"]
+        self.refused(core.HASH_MISMATCH, *self.with_file("plain-exit-3", f"{FOLDER}/plain-r01.standard-error.kept", old + b"more"))
+
+    def test_kept_file_missing(self):
+        self.refused(core.KEPT_FILE_UNUSABLE, *self.with_file("build-done", f"{FOLDER}/slugify-r04.statement.kept", None))
+
+    def test_kept_output_missing(self):
+        self.refused(core.KEPT_FILE_UNUSABLE, *self.with_file("plain-exit-0", f"{FOLDER}/slugify-r02.standard-output.kept", None))
+
+    def test_kept_file_the_shell_could_not_read_as_a_plain_file(self):
+        record, files = SETS["build-done"]
+        plan = core.judge_record(encode(record))
+        readings = readings_for(plan, files)
+        readings["statement"] = core.Unreadable(core.NOT_A_PLAIN_FILE)
+        with self.assertRaises(core.RecordRefused) as caught:
+            core.finish(plan, readings)
+        self.assertEqual(caught.exception.kind, core.KEPT_FILE_UNUSABLE)
+        self.assertIn("not a plain file", str(caught.exception))
+
+    def test_an_empty_hash_in_the_record(self):
+        record, files = edited("plain-exit-3", lambda d: d["receipt"]["execution"]["standard_output_kept"]["value"].update(hash=""))
+        self.refused(core.KEPT_FILE_UNUSABLE, record, files)
+
+    def test_statement_too_large(self):
+        record, files = SETS["build-done"]
+        with mock.patch.object(core, "STATEMENT_CAP", 10):
+            self.refused(core.KEPT_FILE_UNUSABLE, record, files)
+
+    def test_statement_that_matches_but_is_not_json(self):
+        self.refused(core.NOT_JSON, *self.statement_with(b"not json"))
+
+    def test_statement_that_matches_but_is_not_an_object(self):
+        self.refused(core.MALFORMED, *self.statement_with(b"[1, 2]"))
+
+    def test_a_deeply_nested_statement(self):
+        self.refused(core.NOT_JSON, *self.statement_with(b"[" * 100000))
+
+    def test_nothing_of_a_file_is_used_before_its_hash_matched(self):
+        record, files = self.with_file("plain-exit-3", f"{FOLDER}/plain-r01.standard-output.kept", b"changed\n")
+        plan = core.judge_record(encode(record))
+        with self.assertRaises(core.RecordRefused):
+            core.finish(plan, readings_for(plan, files))
+        self.assertEqual(plan.result.output_tail, "")
+
+
+class Readings(unittest.TestCase):
+    def feed(self, reading: core.Reading, data: bytes, step: int) -> None:
+        for at in range(0, len(data), step):
+            if not reading.add(data[at : at + step]):
+                break
+
+    def test_the_hash_does_not_depend_on_the_blocks(self):
+        data = bytes(range(256)) * 10
+        for step in (1, 7, 4096, len(data)):
+            reading = core.Reading()
+            self.feed(reading, data, step)
+            self.assertEqual(reading.sha256, core.sha256_bytes(data))
+            self.assertEqual(reading.kept, data)
+
+    def test_keep_holds_the_end(self):
+        reading = core.Reading(keep=5)
+        self.feed(reading, b"0123456789", 3)
+        self.assertEqual(reading.kept, b"56789")
+
+    def test_a_limit_stops_the_reading_and_says_so(self):
+        reading = core.Reading(limit=10)
+        self.assertTrue(reading.add(b"0123456"))
+        self.assertFalse(reading.add(b"789abc"))
+        self.assertTrue(reading.too_large)
+
+    def test_a_file_exactly_at_the_limit_is_not_too_large(self):
+        reading = core.Reading(limit=10)
+        self.assertTrue(reading.add(b"0123456789"))
+        self.assertFalse(reading.too_large)
+
+    def test_a_long_output_gives_a_tail_cut_in_a_character_that_still_decodes(self):
+        big = ("é" * 10000 + "x").encode()
+        record, files = load("plain-exit-3")
+        record["receipt"]["execution"]["standard_output_kept"]["value"]["hash"] = core.sha256_bytes(big)
+        files[f"{FOLDER}/plain-r01.standard-output.kept"] = big
+        result = judge(record, files)
+        self.assertEqual(len(result.output_tail), core.OUTPUT_CAP)
+        self.assertTrue(result.output_tail.endswith("éx"))
+
+
+def a_call(**more) -> core.Call:
+    fields = dict(
+        request_id="item-r01",
+        purpose="command",
+        thread="item",
+        round=1,
+        place="/work/place",
+        argv=["/usr/bin/tool", "one", "two"],
+        time_limit_seconds=30,
+        changes_to_place=False,
+        records="/work/records",
+    )
+    fields.update(more)
+    return core.Call(**fields)
+
+
+class Requests(unittest.TestCase):
+    def test_the_accepted_versions_are_stated(self):
+        self.assertEqual(core.ACCEPTED_RECORD_VERSION, 12)
+        self.assertEqual(core.ACCEPTED_INPUT_VERSION, 1)
+        self.assertEqual(core.build_document(a_call())["format_version"], 1)
+
+    def test_the_three_kinds(self):
+        kinds = {p: core.build_document(a_call(purpose=p))["kind"] for p in ("command", "role", "judge")}
+        self.assertEqual(kinds, {"command": "plain", "role": "build", "judge": "judge"})
+
+    def test_a_command_request(self):
+        document = core.build_document(a_call())
+        self.assertEqual(document["executor"], {"name": "command", "settings": {"command": "/usr/bin/tool", "arguments": ["one", "two"]}})
+        self.assertEqual(document["changes_to_place"], "not")
+        self.assertEqual((document["place"], document["records_location"]), ("/work/place", "/work/records"))
+        self.assertEqual((document["request_id"], document["thread"], document["round"]), ("item-r01", "item", 1))
+        for absent in ("instruction", "references", "reach", "statement_location"):
+            self.assertNotIn(absent, document)
+
+    def test_a_role_request_carries_instruction_references_reach_and_statement_place(self):
+        reference = core.make_reference("role", "/work/role.md", b"the role\n")
+        call = a_call(purpose="role", changes_to_place=True, instruction="do the work", references=(reference,), visible=("/work/seen",), statement_path="/work/statement.json")
+        document = core.build_document(call)
+        self.assertEqual(document["changes_to_place"], "allowed")
+        self.assertEqual(document["instruction_hash"], core.sha256_text("do the work"))
+        self.assertEqual(document["references"], [{"name": "role", "path": "/work/role.md", "hash": core.sha256_bytes(b"the role\n"), "size": 9, "hash_source": "caller"}])
+        self.assertEqual(document["reach"], {"visible": ["/work/seen"]})
+        self.assertEqual(document["statement_location"], "/work/statement.json")
+
+    def test_unknown_purpose_is_refused(self):
+        with self.assertRaises(ValueError):
+            core.build_document(a_call(purpose="codex"))
+
+    def test_request_id_must_be_a_plain_name(self):
+        for bad in ("", "../x", "a/b", ".hidden", "a b", "-x"):
+            with self.assertRaises(ValueError, msg=bad):
+                core.build_document(a_call(request_id=bad))
+
+    def test_a_request_id_is_used_once(self):
+        core.refuse_reused_request("item-r01", False)
+        with self.assertRaises(ValueError):
+            core.refuse_reused_request("item-r01", True)
+
+    def test_the_documents_text_and_the_records_name(self):
+        document = core.build_document(a_call())
+        self.assertEqual(json.loads(core.document_text(document)), document)
+        self.assertTrue(core.document_text(document).endswith("\n"))
+        self.assertEqual(core.record_name("item-r01"), "item-r01.outcome.json")
+
+
+class TheCap(unittest.TestCase):
+    def test_the_cap_is_the_limit_plus_the_margin(self):
+        self.assertEqual(core.cap_seconds(30), 30 + core.CALL_MARGIN_SECONDS)
+        with mock.patch.object(core, "CALL_MARGIN_SECONDS", 1):
+            self.assertEqual(core.cap_seconds(2), 3)
+
+    def test_a_given_cap_wins(self):
+        self.assertEqual(core.cap_seconds(30, 5), 5)
+
+    def test_the_cap_is_not_part_of_the_request(self):
+        self.assertNotIn("cap", json.dumps(core.build_document(a_call(time_limit_seconds=5))))
+
+    def test_no_record_after_the_cap(self):
+        result = core.no_record(False, True, 3, "ignored")
+        self.assertEqual((result.ending, result.stopped_by_cap), ("no_record", True))
+        self.assertIn("did not return within 3 seconds", result.reason_text)
+
+    def test_a_record_there_means_nothing_to_report(self):
+        self.assertIsNone(core.no_record(True, True, 3, ""))
+
+    def test_no_record_gives_the_first_line_of_complaint(self):
+        result = core.no_record(False, False, 3, "shuttle: refused for a reason\nmore\n")
+        self.assertEqual((result.ending, result.stopped_by_cap, result.reason_text), ("no_record", False, "shuttle: refused for a reason"))
+        self.assertEqual(core.no_record(False, False, 3, "  \n").reason_text, "no output")
+        self.assertEqual(len(core.no_record(False, False, 3, "x" * 1000).reason_text), 300)
+
+
+class TheCoreReachesNothingOutside(unittest.TestCase):
+    ALLOWED = {"hashlib", "json", "re", "dataclasses"}
+
+    def test_imports_and_calls(self):
+        tree = ast.parse((ROOT / "treadle/core/shuttle.py").read_text())
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported |= {a.name.split(".")[0] for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                imported.add((node.module or "").split(".")[0])
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                self.assertNotIn(node.func.id, {"open", "print", "input", "exec", "eval", "__import__"})
+        self.assertLessEqual(imported, self.ALLOWED)
+
+
+if __name__ == "__main__":
+    unittest.main()

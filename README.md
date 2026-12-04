@@ -16,6 +16,7 @@ version 0 and will change.
 - `treadle/data/item-1.json` and `treadle/data/outcome-1.json`: the two shapes at version 1, held as data. A step is a command or a role's work; a place is exactly one of a fixture, a repository with a starting commit, or an earlier outcome. `item.json` and `outcome.json` are version 0, kept for the code that still reads them.
 - `treadle/core/shapes.py`: which version judges a document (by its `schema` field; the latest when it says nothing known).
 - `treadle/schema.py`: the one parser that reads those files and judges a document against one.
+- `treadle/core/shuttle.py` and `treadle/shell/shuttle.py`: the one place that builds Shuttle requests and reads Shuttle's records. The core decides, as plain functions on values: what a request holds, how long to wait for a call, what a record and the files it keeps must be, and every refusal. It reads record version 12 and writes input version 1, and raises one error, `RecordRefused`, with a `kind`, for a record that is missing, not JSON, of an unknown version or of the wrong shape, or a kept file that is unusable or whose hash is not the record's. The shell carries out the effects: it writes the request, starts Shuttle, stops it past the cap (a request to stop first, then force) and reads each file once.
 - A command that says whether a file has the shape:
 
 ```

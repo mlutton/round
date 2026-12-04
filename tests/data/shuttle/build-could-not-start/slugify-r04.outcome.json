@@ -1,0 +1,393 @@
+{
+  "header": {
+    "record_id": "dafdbc09d7174f7b9d7af61fb9fb7f26",
+    "record_type": "outcome",
+    "time": "2026-12-04T04:52:13.729+00:00",
+    "request_id": "slugify-r04",
+    "thread": "slug-requests",
+    "round": 1,
+    "parent_session": "none",
+    "asked_by": "none",
+    "kind": "build",
+    "executor_name": "command",
+    "record_version": 12
+  },
+  "receipt": {
+    "ending": {
+      "ending": {
+        "state": "value",
+        "value": "could_not_start"
+      },
+      "reason": {
+        "state": "value",
+        "value": "tool_not_installed"
+      },
+      "failed_step": {
+        "state": "value",
+        "value": "executor_driver_check"
+      },
+      "reason_text": {
+        "state": "value",
+        "value": "the command '{program}' was not found; install it or name one that exists"
+      },
+      "receipt_id": {
+        "state": "value",
+        "value": "419b7ebc0467402a9d503a0565453db1"
+      },
+      "everything_stopped": {
+        "state": "none",
+        "value": null
+      }
+    },
+    "execution": {
+      "execution_version": {
+        "state": "value",
+        "value": "0.0.1"
+      },
+      "host": {
+        "state": "value",
+        "value": "example-host"
+      },
+      "started_at": {
+        "state": "none",
+        "value": null
+      },
+      "ended_at": {
+        "state": "none",
+        "value": null
+      },
+      "observed_runtime": {
+        "state": "none",
+        "value": null
+      },
+      "duration_gates_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "duration_opening_freeze_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "duration_executor_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "duration_closing_freeze_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "duration_delivery_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "input_hash": {
+        "state": "value",
+        "value": "0a9b1eb9dbf832f1cd4f4181c1b2ad60850d22f3e2a25493a56073623ee01877"
+      },
+      "reference_hashes": {
+        "state": "value",
+        "value": {
+          "roles-builder-how-to-hand-back": "45fc14ffa994d24f29de0e78090cad33c1a1a06b34a12761dace0690a59e7c3e",
+          "roles-builder-what-a-builder-does": "32f06c53b4a294cc5592e827160e70f5a9e2bc082abe86743313e21ea89c290d",
+          "models-stand-in-wording": "a87e1f33eb5d85633e3a3ce2a2c50b18e86495e9b5d39e3e031b8c10d24877be"
+        }
+      },
+      "fingerprint_before": {
+        "state": "none",
+        "value": null
+      },
+      "fingerprint_after": {
+        "state": "none",
+        "value": null
+      },
+      "changed_nothing": {
+        "state": "none",
+        "value": null
+      },
+      "files_added": {
+        "state": "none",
+        "value": null
+      },
+      "files_changed": {
+        "state": "none",
+        "value": null
+      },
+      "files_deleted": {
+        "state": "none",
+        "value": null
+      },
+      "files_list_kept_file": {
+        "state": "none",
+        "value": null
+      },
+      "delivered": {
+        "state": "none",
+        "value": null
+      },
+      "delivery_branch": {
+        "state": "none",
+        "value": null
+      },
+      "delivery_branch_reason": {
+        "state": "none",
+        "value": null
+      },
+      "exit_code": {
+        "state": "none",
+        "value": null
+      },
+      "signal": {
+        "state": "none",
+        "value": null
+      },
+      "peak_memory_bytes": {
+        "state": "none",
+        "value": null
+      },
+      "processor_time_seconds": {
+        "state": "none",
+        "value": null
+      },
+      "session_file_kept_at": {
+        "state": "none",
+        "value": null
+      },
+      "standard_output_kept": {
+        "state": "none",
+        "value": null
+      },
+      "standard_error_kept": {
+        "state": "none",
+        "value": null
+      },
+      "final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_statement_file_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_standard_output_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_standard_error_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_standard_output_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_standard_error_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "statement_asked_by": {
+        "state": "none",
+        "value": null
+      },
+      "setup_part": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_part": {
+        "state": "none",
+        "value": null
+      },
+      "closing_part": {
+        "state": "none",
+        "value": null
+      },
+      "anomalies": {
+        "state": "none",
+        "value": null
+      },
+      "teardown_failure": {
+        "state": "none",
+        "value": null
+      },
+      "stop_reason": {
+        "state": "none",
+        "value": null
+      },
+      "stop_asker": {
+        "state": "none",
+        "value": null
+      },
+      "setup_questions_version": {
+        "state": "none",
+        "value": null
+      },
+      "closing_questions_version": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_cached": {
+        "state": "none",
+        "value": null
+      }
+    },
+    "executor_driver": {
+      "executor_driver_name": {
+        "state": "none",
+        "value": null
+      },
+      "executor_driver_version": {
+        "state": "none",
+        "value": null
+      },
+      "tool_version": {
+        "state": "none",
+        "value": null
+      },
+      "model": {
+        "state": "none",
+        "value": null
+      },
+      "effort": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "activity": {
+        "state": "none",
+        "value": null
+      },
+      "session_id": {
+        "state": "none",
+        "value": null
+      },
+      "refused_actions": {
+        "state": "none",
+        "value": null
+      },
+      "quota_level": {
+        "state": "none",
+        "value": null
+      },
+      "vendor_limit_reached": {
+        "state": "none",
+        "value": null
+      },
+      "vendor_limit_reset": {
+        "state": "none",
+        "value": null
+      },
+      "tool_made_own_commits": {
+        "state": "none",
+        "value": null
+      },
+      "load_lists_differ": {
+        "state": "none",
+        "value": null
+      },
+      "load_lists_kept_file": {
+        "state": "none",
+        "value": null
+      },
+      "changed_self_loaded_file": {
+        "state": "none",
+        "value": null
+      },
+      "waiting_question": {
+        "state": "none",
+        "value": null
+      }
+    },
+    "executor": {
+      "statement_state": {
+        "state": "none",
+        "value": null
+      },
+      "statement_hash": {
+        "state": "none",
+        "value": null
+      },
+      "statement_location": {
+        "state": "none",
+        "value": null
+      },
+      "claim": {
+        "state": "none",
+        "value": null
+      }
+    }
+  }
+}
