@@ -1,16 +1,16 @@
 {
   "header": {
-    "record_id": "e517f69e61fd44858492b6168779e406",
+    "record_id": "da7f34f0dd9d46f491007b81495ed9fe",
     "record_type": "outcome",
-    "time": "2026-12-04T04:53:26.787+00:00",
+    "time": "2026-12-04T21:43:01.887+00:00",
     "request_id": "plain-r01",
-    "thread": "line-a",
+    "thread": "slugify",
     "round": 1,
     "parent_session": "none",
     "asked_by": "none",
     "kind": "plain",
     "executor_name": "command",
-    "record_version": 12
+    "record_version": 13
   },
   "receipt": {
     "ending": {
@@ -32,7 +32,7 @@
       },
       "receipt_id": {
         "state": "value",
-        "value": "cd7c8be168ce45ddacb045bf41d9a02e"
+        "value": "216f4394f46346f7922101792f54beb1"
       },
       "everything_stopped": {
         "state": "value",
@@ -50,11 +50,11 @@
       },
       "started_at": {
         "state": "value",
-        "value": "2026-12-04T04:53:26.723+00:00"
+        "value": "2026-12-04T21:43:01.823+00:00"
       },
       "ended_at": {
         "state": "value",
-        "value": "2026-12-04T04:53:26.746+00:00"
+        "value": "2026-12-04T21:43:01.846+00:00"
       },
       "observed_runtime": {
         "state": "not built",
@@ -62,19 +62,19 @@
       },
       "duration_gates_seconds": {
         "state": "value",
-        "value": 3.6589917726814747e-06
+        "value": 3.077002475038171e-06
       },
       "duration_opening_freeze_seconds": {
         "state": "value",
-        "value": 0.0040878040017560124
+        "value": 0.003939746995456517
       },
       "duration_executor_seconds": {
         "state": "value",
-        "value": 0.022964297997532412
+        "value": 0.02326484498917125
       },
       "duration_closing_freeze_seconds": {
         "state": "value",
-        "value": 0.035871472995495424
+        "value": 0.03600000398000702
       },
       "duration_delivery_seconds": {
         "state": "not built",
@@ -82,7 +82,7 @@
       },
       "input_hash": {
         "state": "value",
-        "value": "d0b1ee6fc0f0ec9c3ea3e82c851e66e62c1c9a2972487553e48d4e1bc65f50f0"
+        "value": "c9893b5d77c08162429b796c4c528ca699e920c9a22965a31eee30a0d2417d42"
       },
       "reference_hashes": {
         "state": "none",
@@ -90,11 +90,11 @@
       },
       "fingerprint_before": {
         "state": "value",
-        "value": "f32aca19ceb87aeb1d2529c055997e17a48f98df"
+        "value": "98497797a85424164cfed457b0a74cf0eeb2e816"
       },
       "fingerprint_after": {
         "state": "value",
-        "value": "f32aca19ceb87aeb1d2529c055997e17a48f98df"
+        "value": "98497797a85424164cfed457b0a74cf0eeb2e816"
       },
       "changed_nothing": {
         "state": "value",
@@ -227,7 +227,7 @@
           "reason": null,
           "ended": "failed",
           "answer": "no_answer",
-          "seconds": 0.022964297997532412
+          "seconds": 0.02326484498917125
         }
       },
       "closing_part": {
@@ -404,7 +404,7 @@
         "state": "none",
         "value": null
       },
-      "claim": {
+      "statement_shape_hash": {
         "state": "none",
         "value": null
       }

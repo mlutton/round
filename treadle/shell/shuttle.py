@@ -108,7 +108,7 @@ def run(call: Call, shuttle: Path, documents: Path, cap_seconds: float | None = 
     missing = core.no_record(record.is_file(), capped, cap, stderr)
     if missing is not None:
         return missing
-    plan = core.judge_record(_record_bytes(record), str(record))
+    plan = core.judge_record(_record_bytes(record), str(record), call)
     return _finish(plan, capped)
 
 

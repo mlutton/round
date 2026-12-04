@@ -1,0 +1,17 @@
+{
+  "input": {
+    "1": "2338a49250f6ecff058f430eaeacd450fad0115006bee94e48db98bf14e43a13",
+    "2": "9dde3fe9cbc8ace89ab64b39ec0891169cc5f18d985f579ce81e691904e5e271"
+  },
+  "record": {
+    "12": "9d6315b5c65f25eae6fdc3b8ccc20cdc126795e457bde1544b0bc97fe095813a",
+    "13": "b298e00bca42af73b683c250c70931200c0972954b0f59400ed63e2e4109a3fc"
+  },
+  "request-record": {
+    "12": "17fc785eb63a2dc11e480eb960af412ab2209cda25bf37dc1168af5f24b02a86",
+    "13": "f87635459dd0c2423795880a47567913efdb36b70bd95e4b0121cfd5817adda5"
+  },
+  "exit-codes": {
+    "1": "ea4bcfb24a0acad02f23418516c2119fbea6f4ae0096eb327a4ab58a9b803ba1"
+  }
+}

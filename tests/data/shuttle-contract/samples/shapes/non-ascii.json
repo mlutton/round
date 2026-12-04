@@ -1,0 +1,19 @@
+{
+  "shape": {
+    "fields": [
+      {
+        "name": "verdict",
+        "kind": "word",
+        "words": [
+          "bestanden",
+          "nicht bestanden",
+          "échoué",
+          "合格"
+        ],
+        "about": "Das Urteil — café, 日本語, 😀; say \"why\" with a back\\slash."
+      }
+    ]
+  },
+  "canonical": "{\"fields\":[{\"about\":\"Das Urteil — café, 日本語, 😀; say \\\"why\\\" with a back\\\\slash.\",\"kind\":\"word\",\"name\":\"verdict\",\"words\":[\"bestanden\",\"nicht bestanden\",\"échoué\",\"合格\"]}]}",
+  "sha256": "0388b93edd20aefab5dddde95c85377149a9cbb3a348eb3d0fbd4d90d8f192ac"
+}

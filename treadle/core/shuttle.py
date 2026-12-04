@@ -6,14 +6,20 @@ what it saw. A path is carried as text.
 
 It accepts one record version (`ACCEPTED_RECORD_VERSION`) and one input version
 (`ACCEPTED_INPUT_VERSION`), and refuses any other record version before it reads a field of the
-record other than the version itself.
+record other than the version itself. The versions are those of Shuttle's published contract; a
+copy of it, with the commit it came from, is under tests/data/shuttle-contract.
+
+A kind that expects a statement is sent the shape of that statement (`Call.statement_shape`).
+Shuttle judges the shape; this module only refuses to send one where Shuttle would refuse the
+request for having it or lacking it. The record carries the shape's hash, and a record that
+carries another than that of the shape sent is not of this call's request.
 
 The two steps of reading a record: `judge_record` takes the record's bytes and returns what the
 record says plus the kept files it names (`Plan`); the shell reads each of those files once, into
 a `Reading`; `finish` judges those readings against the record's hashes and returns the `Result`.
 A record that is not JSON, one of an unknown version, a record of the right version that is not
 the shape this module reads, and a kept file whose hash is not the record's are each raised as
-`RecordRefused`; its `kind` says which.
+`RecordRefused`, as is a record of another shape than the one sent; its `kind` says which.
 """
 
 import hashlib
@@ -21,8 +27,8 @@ import json
 import re
 from dataclasses import dataclass, field
 
-ACCEPTED_RECORD_VERSION = 12
-ACCEPTED_INPUT_VERSION = 1
+ACCEPTED_RECORD_VERSION = 13
+ACCEPTED_INPUT_VERSION = 2
 
 # The longest Treadle waits for one call to Shuttle, from start to return, is the call's own time
 # limit plus this margin for Shuttle's start and stop. The run's limit itself is Shuttle's to
@@ -37,17 +43,21 @@ TAIL_BYTES = 4 * OUTPUT_CAP  # a character is at most four bytes of UTF-8
 STATEMENT_CAP = 1_000_000  # bytes of a kept statement that are read
 
 # Treadle's three purposes and the Shuttle kind each is run as.
-KIND_FOR_PURPOSE = {"command": "plain", "role": "build", "judge": "judge"}
+KIND_FOR_PURPOSE = {"command": "plain", "role": "statement_in_closing_call", "judge": "statement_in_notice"}
+# The purposes whose kind expects a statement.
+STATEMENT_PURPOSES = ("role", "judge")
 
-REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# Shuttle's characters and length for a request id, and a first character that is a letter or digit.
+REQUEST_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 
 # Why a record was refused.
 NOT_JSON = "not_json"  # the record, or the kept statement, is not JSON (or is nested too deeply)
 RECORD_MISSING = "record_missing"  # the record file is not there or cannot be read
-MALFORMED = "malformed"  # version 12, but a field the module reads is missing or of the wrong type
+MALFORMED = "malformed"  # the accepted version, but a field the module reads is missing or of the wrong type
 UNKNOWN_VERSION = "unknown_version"
 HASH_MISMATCH = "hash_mismatch"
 KEPT_FILE_UNUSABLE = "kept_file_unusable"  # missing, not a plain file, no hash in the record, or too large
+SHAPE_MISMATCH = "shape_mismatch"  # the record's statement shape is not the one sent
 
 
 class RecordRefused(Exception):
@@ -85,6 +95,7 @@ class Call:
     references: tuple[Reference, ...] = ()
     visible: tuple[str, ...] = ()
     statement_path: str | None = None  # where Shuttle copies the kept statement
+    statement_shape: dict | None = None  # the fields the statement must hold, as Shuttle's contract writes them
 
 
 @dataclass
@@ -107,6 +118,7 @@ class Result:
     statement_state: str | None = None
     statement_path: str | None = None
     statement_sha256: str | None = None
+    statement_shape_hash: str | None = None  # of the shape Shuttle was given
     standard_output_path: str | None = None
     standard_output_sha256: str | None = None
     standard_error_path: str | None = None
@@ -195,12 +207,39 @@ def make_reference(name: str, path: str, data: bytes) -> Reference:
 # ---- requests ----
 
 
+def shape_hash(shape: dict) -> str:
+    """The hash of a statement shape, by the rule in Shuttle's contract: the SHA-256 of its canonical
+    form (keys sorted, no space, text outside ASCII written as it is) encoded as UTF-8. A shape
+    holds only text, lists and objects, for which this is RFC 8785. Raises ValueError for a text
+    that cannot be written as UTF-8."""
+    return sha256_text(json.dumps(shape, sort_keys=True, separators=(",", ":"), ensure_ascii=False))
+
+
+def _refuse_wrong_parts(call: Call) -> None:
+    """Refuse a call whose kind Shuttle would refuse for a part it lacks or must not carry."""
+    parts = (
+        ("a statement shape", call.statement_shape),
+        ("a statement path", call.statement_path),
+    )
+    if call.purpose in STATEMENT_PURPOSES:
+        for what, value in (*parts, ("an instruction", call.instruction)):
+            if value is None:
+                raise ValueError(f"a {call.purpose} call needs {what}")
+    else:
+        for what, value in parts:
+            if value is not None:
+                raise ValueError(f"a {call.purpose} call takes no {what.removeprefix('a ')}")
+
+
 def build_document(call: Call) -> dict:
-    """The Shuttle input document for one call. Refuses (ValueError) a purpose or request id it cannot send."""
+    """The Shuttle input document for one call. Refuses (ValueError) a purpose or request id it cannot
+    send, a role or judge call without an instruction, a statement path or a statement shape, and a
+    command call with a statement path or shape."""
     if call.purpose not in KIND_FOR_PURPOSE:
         raise ValueError(f"unknown purpose {call.purpose!r}; the purposes are {sorted(KIND_FOR_PURPOSE)}")
     if not REQUEST_ID.fullmatch(call.request_id):
         raise ValueError(f"request id {call.request_id!r} is not a plain name")
+    _refuse_wrong_parts(call)
     document = {
         "format_version": ACCEPTED_INPUT_VERSION,
         "request_id": call.request_id,
@@ -228,6 +267,8 @@ def build_document(call: Call) -> dict:
         document["reach"] = {"visible": [str(p) for p in call.visible]}
     if call.statement_path is not None:
         document["statement_location"] = str(call.statement_path)
+    if call.statement_shape is not None:
+        document["statement_shape"] = call.statement_shape
     return document
 
 
@@ -310,13 +351,27 @@ def _kept(group: dict, name: str, where: str) -> tuple[str | None, str | None]:
     return kept["kept_at"], kept["hash"]
 
 
-def judge_record(data: bytes, record_path: str | None = None) -> Plan:
+def _refuse_other_shape(result: Result, sent: Call) -> None:
+    """Refuse a record whose statement shape is not the one `sent` carried.
+
+    A record with no hash is one of a run that never launched, and is taken; but a statement of the
+    right shape with no hash does not say which shape it fitted, and is refused."""
+    expected = None if sent.statement_shape is None else shape_hash(sent.statement_shape)
+    if result.statement_shape_hash is None:
+        if result.statement_state == "right_shape":
+            raise RecordRefused(SHAPE_MISMATCH, "the record has a statement of the right shape but no hash of that shape")
+    elif result.statement_shape_hash != expected:
+        raise RecordRefused(SHAPE_MISMATCH, "the record's statement shape is not the one sent")
+
+
+def judge_record(data: bytes, record_path: str | None = None, sent: Call | None = None) -> Plan:
     """Judge a record's bytes: its shape and version, never a kept file.
 
     Raises `RecordRefused` for a record that is too large or not JSON, one whose version is not
     the accepted one (refused before any other field is read), and one of the accepted version
-    that lacks a field this module reads or has one of the wrong type. Returns what the record
-    says and the kept files to read and judge (`finish`).
+    that lacks a field this module reads or has one of the wrong type; and, when `sent` is the call
+    the record answers, one whose statement shape is not that call's. Returns what the record says
+    and the kept files to read and judge (`finish`).
     """
     if len(data) > RECORD_CAP:
         raise RecordRefused(MALFORMED, "the record is too large")
@@ -347,7 +402,10 @@ def judge_record(data: bytes, record_path: str | None = None) -> Plan:
         record_sha256=sha256_bytes(data),
         reference_hashes=_pair(execution, "reference_hashes", (dict,), "execution"),
         statement_state=_pair(executor, "statement_state", (str,), "executor"),
+        statement_shape_hash=_pair(executor, "statement_shape_hash", (str,), "executor"),
     )
+    if sent is not None:
+        _refuse_other_shape(result, sent)
     result.standard_output_path, result.standard_output_sha256 = _kept(execution, "standard_output_kept", "execution")
     result.standard_error_path, result.standard_error_sha256 = _kept(execution, "standard_error_kept", "execution")
     wanted = []

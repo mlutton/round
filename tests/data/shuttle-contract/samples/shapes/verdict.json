@@ -1,0 +1,22 @@
+{
+  "shape": {
+    "fields": [
+      {
+        "name": "verdict",
+        "kind": "word",
+        "words": [
+          "pass",
+          "fail"
+        ],
+        "about": "Whether the work does what was asked."
+      },
+      {
+        "name": "reasons",
+        "kind": "text",
+        "about": "Why, in a few sentences."
+      }
+    ]
+  },
+  "canonical": "{\"fields\":[{\"about\":\"Whether the work does what was asked.\",\"kind\":\"word\",\"name\":\"verdict\",\"words\":[\"pass\",\"fail\"]},{\"about\":\"Why, in a few sentences.\",\"kind\":\"text\",\"name\":\"reasons\"}]}",
+  "sha256": "b1e983d75398e982b3760342c6c3180117e6fd566093740aba201f320d7d9bc4"
+}

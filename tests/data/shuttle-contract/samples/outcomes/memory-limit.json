@@ -1,0 +1,413 @@
+{
+  "header": {
+    "record_id": "00000000000000000000000000000003",
+    "record_type": "outcome",
+    "time": "2026-01-01T00:00:00.000+00:00",
+    "request_id": "inj-1",
+    "thread": "t",
+    "round": 1,
+    "parent_session": "none",
+    "asked_by": "none",
+    "kind": "plain",
+    "executor_name": "command",
+    "record_version": 13
+  },
+  "receipt": {
+    "ending": {
+      "ending": {
+        "state": "value",
+        "value": "memory_limit"
+      },
+      "reason": {
+        "state": "value",
+        "value": "memory_limit"
+      },
+      "failed_step": {
+        "state": "none",
+        "value": null
+      },
+      "reason_text": {
+        "state": "value",
+        "value": "the run was ended when the kernel ended a process in it under the memory cap of 1073741824 bytes (memory_limit_bytes in the document), which exceeding the cap does and a shortage on the whole machine during a capped run does too; the cap holds memory and swap together, and files written to memory-backed storage count"
+      },
+      "receipt_id": {
+        "state": "value",
+        "value": "00000000000000000000000000000002"
+      },
+      "everything_stopped": {
+        "state": "value",
+        "value": true
+      }
+    },
+    "execution": {
+      "execution_version": {
+        "state": "value",
+        "value": "0.0.1"
+      },
+      "host": {
+        "state": "value",
+        "value": "sim-host"
+      },
+      "started_at": {
+        "state": "value",
+        "value": "2026-01-01T00:00:00.000+00:00"
+      },
+      "ended_at": {
+        "state": "value",
+        "value": "2026-01-01T00:00:00.000+00:00"
+      },
+      "observed_runtime": {
+        "state": "not built",
+        "value": null
+      },
+      "duration_gates_seconds": {
+        "state": "value",
+        "value": 0.0
+      },
+      "duration_opening_freeze_seconds": {
+        "state": "value",
+        "value": 0.0
+      },
+      "duration_executor_seconds": {
+        "state": "value",
+        "value": 0.0
+      },
+      "duration_closing_freeze_seconds": {
+        "state": "value",
+        "value": 0.0
+      },
+      "duration_delivery_seconds": {
+        "state": "not built",
+        "value": null
+      },
+      "input_hash": {
+        "state": "value",
+        "value": "ce13e93a7a814f9ec6a8ed3ca928948f59f6e3ea44bf8d047ee03a20c8ff8292"
+      },
+      "reference_hashes": {
+        "state": "none",
+        "value": null
+      },
+      "fingerprint_before": {
+        "state": "value",
+        "value": "695226c6d7cad4a0c02c3720f6e96ac2403a3b7c"
+      },
+      "fingerprint_after": {
+        "state": "value",
+        "value": "695226c6d7cad4a0c02c3720f6e96ac2403a3b7c"
+      },
+      "changed_nothing": {
+        "state": "value",
+        "value": true
+      },
+      "files_added": {
+        "state": "value",
+        "value": 0
+      },
+      "files_changed": {
+        "state": "value",
+        "value": 0
+      },
+      "files_deleted": {
+        "state": "value",
+        "value": 0
+      },
+      "files_list_kept_file": {
+        "state": "not built",
+        "value": null
+      },
+      "delivered": {
+        "state": "not built",
+        "value": null
+      },
+      "delivery_branch": {
+        "state": "not built",
+        "value": null
+      },
+      "delivery_branch_reason": {
+        "state": "not built",
+        "value": null
+      },
+      "exit_code": {
+        "state": "none",
+        "value": null
+      },
+      "signal": {
+        "state": "cannot tell",
+        "value": null
+      },
+      "peak_memory_bytes": {
+        "state": "not built",
+        "value": null
+      },
+      "processor_time_seconds": {
+        "state": "not built",
+        "value": null
+      },
+      "session_file_kept_at": {
+        "state": "none",
+        "value": null
+      },
+      "standard_output_kept": {
+        "state": "value",
+        "value": {
+          "kept_at": "/records/inj-1.standard-output.kept",
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "standard_error_kept": {
+        "state": "value",
+        "value": {
+          "kept_at": "/records/inj-1.standard-error.kept",
+          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_statement_file_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_standard_output_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_standard_error_kept": {
+        "state": "none",
+        "value": null
+      },
+      "setup_final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_sent_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_standard_output_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_standard_error_kept": {
+        "state": "none",
+        "value": null
+      },
+      "closing_final_message_kept": {
+        "state": "none",
+        "value": null
+      },
+      "statement_asked_by": {
+        "state": "none",
+        "value": null
+      },
+      "setup_part": {
+        "state": "value",
+        "value": {
+          "asked": false,
+          "reason": "kind_without_setup_call",
+          "ended": null,
+          "answer": "no_answer",
+          "seconds": null
+        }
+      },
+      "instruction_part": {
+        "state": "value",
+        "value": {
+          "asked": true,
+          "reason": null,
+          "ended": "limit_passed",
+          "answer": "no_answer",
+          "seconds": 0.0
+        }
+      },
+      "closing_part": {
+        "state": "value",
+        "value": {
+          "asked": false,
+          "reason": "kind_without_closing_call",
+          "ended": null,
+          "answer": "no_answer",
+          "seconds": null
+        }
+      },
+      "anomalies": {
+        "state": "none",
+        "value": null
+      },
+      "teardown_failure": {
+        "state": "none",
+        "value": null
+      },
+      "stop_reason": {
+        "state": "none",
+        "value": null
+      },
+      "stop_asker": {
+        "state": "none",
+        "value": null
+      },
+      "setup_questions_version": {
+        "state": "none",
+        "value": null
+      },
+      "closing_questions_version": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "setup_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "instruction_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "closing_tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "framework_tokens_cached": {
+        "state": "none",
+        "value": null
+      }
+    },
+    "executor_driver": {
+      "executor_driver_name": {
+        "state": "value",
+        "value": "command"
+      },
+      "executor_driver_version": {
+        "state": "value",
+        "value": "1"
+      },
+      "tool_version": {
+        "state": "none",
+        "value": null
+      },
+      "model": {
+        "state": "none",
+        "value": null
+      },
+      "effort": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_in": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_out": {
+        "state": "none",
+        "value": null
+      },
+      "tokens_cached": {
+        "state": "none",
+        "value": null
+      },
+      "activity": {
+        "state": "none",
+        "value": null
+      },
+      "session_id": {
+        "state": "none",
+        "value": null
+      },
+      "refused_actions": {
+        "state": "none",
+        "value": null
+      },
+      "quota_level": {
+        "state": "none",
+        "value": null
+      },
+      "vendor_limit_reached": {
+        "state": "none",
+        "value": null
+      },
+      "vendor_limit_reset": {
+        "state": "none",
+        "value": null
+      },
+      "tool_made_own_commits": {
+        "state": "value",
+        "value": false
+      },
+      "load_lists_differ": {
+        "state": "none",
+        "value": null
+      },
+      "load_lists_kept_file": {
+        "state": "none",
+        "value": null
+      },
+      "changed_self_loaded_file": {
+        "state": "none",
+        "value": null
+      },
+      "waiting_question": {
+        "state": "none",
+        "value": null
+      }
+    },
+    "executor": {
+      "statement_state": {
+        "state": "none",
+        "value": null
+      },
+      "statement_hash": {
+        "state": "none",
+        "value": null
+      },
+      "statement_location": {
+        "state": "none",
+        "value": null
+      },
+      "statement_shape_hash": {
+        "state": "none",
+        "value": null
+      }
+    }
+  }
+}

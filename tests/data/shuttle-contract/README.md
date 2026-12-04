@@ -1,0 +1,10 @@
+# A copy of Shuttle's contract
+
+Copied from Shuttle's `contract/` folder at commit `8d2899c9f23211a8ae9ad4c59fa7edcb219bf543`:
+`request.schema.json`, `outcome.schema.json`, `lock.json`, `samples/shapes/` and
+`samples/outcomes/`, byte for byte. `tests/by_value/test_shuttle_contract.py` holds Treadle to
+this copy. Do not edit these files: when Shuttle raises a version, copy them again from the new
+commit, name it here, and run `tests/data/shuttle/make_records.py`.
+
+The copy does not notice that Shuttle has moved on. With `SHUTTLE_CHECKOUT` naming a Shuttle
+checkout, one test compares the copy with the checkout's files; without it, that test is skipped.

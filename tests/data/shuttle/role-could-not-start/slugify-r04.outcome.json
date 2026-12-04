@@ -1,42 +1,42 @@
 {
   "header": {
-    "record_id": "6b31d9c1415f4162b4644b9eeb8e3e84",
+    "record_id": "dce1e58623db44dfa3d7274706ebf3f9",
     "record_type": "outcome",
-    "time": "2026-12-04T04:52:10.520+00:00",
+    "time": "2026-12-04T21:43:02.260+00:00",
     "request_id": "slugify-r04",
-    "thread": "slug-requests",
+    "thread": "slugify",
     "round": 1,
     "parent_session": "none",
     "asked_by": "none",
-    "kind": "build",
+    "kind": "statement_in_closing_call",
     "executor_name": "command",
-    "record_version": 12
+    "record_version": 13
   },
   "receipt": {
     "ending": {
       "ending": {
         "state": "value",
-        "value": "ended_by_itself"
+        "value": "could_not_start"
       },
       "reason": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": "tool_not_installed"
       },
       "failed_step": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": "executor_driver_check"
       },
       "reason_text": {
-        "state": "none",
-        "value": null
+        "state": "value",
+        "value": "the command '{program}' was not found; install it or name one that exists"
       },
       "receipt_id": {
         "state": "value",
-        "value": "33651ec2fb1e44e6920533591158877b"
+        "value": "47a8cf5f0102409d87e5e331c75d6093"
       },
       "everything_stopped": {
-        "state": "value",
-        "value": true
+        "state": "none",
+        "value": null
       }
     },
     "execution": {
@@ -49,103 +49,103 @@
         "value": "example-host"
       },
       "started_at": {
-        "state": "value",
-        "value": "2026-12-04T04:52:10.429+00:00"
+        "state": "none",
+        "value": null
       },
       "ended_at": {
-        "state": "value",
-        "value": "2026-12-04T04:52:10.477+00:00"
+        "state": "none",
+        "value": null
       },
       "observed_runtime": {
-        "state": "not built",
+        "state": "none",
         "value": null
       },
       "duration_gates_seconds": {
-        "state": "value",
-        "value": 2.4070031940937042e-06
+        "state": "none",
+        "value": null
       },
       "duration_opening_freeze_seconds": {
-        "state": "value",
-        "value": 0.00421331002144143
+        "state": "none",
+        "value": null
       },
       "duration_executor_seconds": {
-        "state": "value",
-        "value": 0.048080335021950305
+        "state": "none",
+        "value": null
       },
       "duration_closing_freeze_seconds": {
-        "state": "value",
-        "value": 0.036998089984990656
+        "state": "none",
+        "value": null
       },
       "duration_delivery_seconds": {
-        "state": "not built",
+        "state": "none",
         "value": null
       },
       "input_hash": {
         "state": "value",
-        "value": "ff52cbd587dc9dbf273edeef64e25d9fe28ee17dddd092c54fc7d85f2ec22cc6"
+        "value": "60e1d77d839d5e7a79b4bd2d0dac2b6176546c9622a3a88b5d6849c3b9769cd5"
       },
       "reference_hashes": {
         "state": "value",
         "value": {
-          "roles-builder-how-to-hand-back": "45fc14ffa994d24f29de0e78090cad33c1a1a06b34a12761dace0690a59e7c3e",
-          "roles-builder-what-a-builder-does": "32f06c53b4a294cc5592e827160e70f5a9e2bc082abe86743313e21ea89c290d",
-          "models-stand-in-wording": "a87e1f33eb5d85633e3a3ce2a2c50b18e86495e9b5d39e3e031b8c10d24877be"
+          "roles-builder-how-to-hand-back": "1d94354e915d3fef19bfd6527caec862614f9fbe027a732fca35dc7cb825d3c9",
+          "roles-builder-what-a-builder-does": "2344a5bf308e512ef3bf7050055100bab508ec234a039b75132acfe50521fc74",
+          "models-stand-in-wording": "8c676aa451d36d4b610eac4eef8faec194df32bcf4e2f1c44b605afb0808d7c4"
         }
       },
       "fingerprint_before": {
-        "state": "value",
-        "value": "f372edd9021d7765b43c593c16f726cfcbe8e28a"
+        "state": "none",
+        "value": null
       },
       "fingerprint_after": {
-        "state": "value",
-        "value": "96bf9f2fdda9e16feb85169a22677cd56c6afb55"
+        "state": "none",
+        "value": null
       },
       "changed_nothing": {
-        "state": "value",
-        "value": false
+        "state": "none",
+        "value": null
       },
       "files_added": {
-        "state": "value",
-        "value": 0
+        "state": "none",
+        "value": null
       },
       "files_changed": {
-        "state": "value",
-        "value": 1
+        "state": "none",
+        "value": null
       },
       "files_deleted": {
-        "state": "value",
-        "value": 0
+        "state": "none",
+        "value": null
       },
       "files_list_kept_file": {
-        "state": "not built",
+        "state": "none",
         "value": null
       },
       "delivered": {
-        "state": "not built",
+        "state": "none",
         "value": null
       },
       "delivery_branch": {
-        "state": "not built",
+        "state": "none",
         "value": null
       },
       "delivery_branch_reason": {
-        "state": "not built",
+        "state": "none",
         "value": null
       },
       "exit_code": {
-        "state": "value",
-        "value": 0
+        "state": "none",
+        "value": null
       },
       "signal": {
-        "state": "cannot tell",
+        "state": "none",
         "value": null
       },
       "peak_memory_bytes": {
-        "state": "not built",
+        "state": "none",
         "value": null
       },
       "processor_time_seconds": {
-        "state": "not built",
+        "state": "none",
         "value": null
       },
       "session_file_kept_at": {
@@ -153,18 +153,12 @@
         "value": null
       },
       "standard_output_kept": {
-        "state": "value",
-        "value": {
-          "kept_at": "{records}/slugify-r04.standard-output.kept",
-          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        }
+        "state": "none",
+        "value": null
       },
       "standard_error_kept": {
-        "state": "value",
-        "value": {
-          "kept_at": "{records}/slugify-r04.standard-error.kept",
-          "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        }
+        "state": "none",
+        "value": null
       },
       "final_message_kept": {
         "state": "none",
@@ -211,38 +205,20 @@
         "value": null
       },
       "statement_asked_by": {
-        "state": "value",
-        "value": "single_call"
+        "state": "none",
+        "value": null
       },
       "setup_part": {
-        "state": "value",
-        "value": {
-          "asked": false,
-          "reason": "driver_cannot_resume",
-          "ended": null,
-          "answer": "no_answer",
-          "seconds": null
-        }
+        "state": "none",
+        "value": null
       },
       "instruction_part": {
-        "state": "value",
-        "value": {
-          "asked": true,
-          "reason": null,
-          "ended": "by_itself",
-          "answer": "no_answer",
-          "seconds": 0.048080335021950305
-        }
+        "state": "none",
+        "value": null
       },
       "closing_part": {
-        "state": "value",
-        "value": {
-          "asked": false,
-          "reason": "driver_cannot_resume",
-          "ended": null,
-          "answer": "no_answer",
-          "seconds": null
-        }
+        "state": "none",
+        "value": null
       },
       "anomalies": {
         "state": "none",
@@ -319,12 +295,12 @@
     },
     "executor_driver": {
       "executor_driver_name": {
-        "state": "value",
-        "value": "command"
+        "state": "none",
+        "value": null
       },
       "executor_driver_version": {
-        "state": "value",
-        "value": "1"
+        "state": "none",
+        "value": null
       },
       "tool_version": {
         "state": "none",
@@ -375,8 +351,8 @@
         "value": null
       },
       "tool_made_own_commits": {
-        "state": "value",
-        "value": false
+        "state": "none",
+        "value": null
       },
       "load_lists_differ": {
         "state": "none",
@@ -397,20 +373,20 @@
     },
     "executor": {
       "statement_state": {
-        "state": "value",
-        "value": "right_shape"
+        "state": "none",
+        "value": null
       },
       "statement_hash": {
-        "state": "value",
-        "value": "e6689d06fd3c7e52330255df0ab4b16919e6d9c466b2bc57722d5e1bb6603fc3"
+        "state": "none",
+        "value": null
       },
       "statement_location": {
-        "state": "value",
-        "value": "{records}/slugify-r04.statement.kept"
+        "state": "none",
+        "value": null
       },
-      "claim": {
-        "state": "value",
-        "value": "done"
+      "statement_shape_hash": {
+        "state": "none",
+        "value": null
       }
     }
   }
