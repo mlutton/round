@@ -15,7 +15,8 @@ version 0 and will change.
 
 - `treadle/data/item-1.json` and `treadle/data/outcome-1.json`: the two shapes at version 1, held as data. A step is a command or a role's work; a place is exactly one of a fixture, a repository with a starting commit, or an earlier outcome. `item.json` and `outcome.json` are version 0, kept for the code that still reads them.
 - `treadle/core/shapes.py`: which version judges a document (by its `schema` field; the latest when it says nothing known).
-- `treadle/schema.py`: the one parser that reads those files and judges a document against one.
+- `treadle/core/schema.py` and `treadle/shell/schema.py`: the one parser that reads those files and judges a document against one. The core reads a document's bytes and judges it, on values; the shell reads a shape's data file.
+- `treadle/core/commands.py` and `treadle/shell/commands.py`: the `{support}` placeholder in an item's commands. The core replaces it; the shell makes the path absolute.
 - `treadle/core/shuttle.py` and `treadle/shell/shuttle.py`: the one place that builds Shuttle requests and reads Shuttle's records. The core decides, as plain functions on values: what a request holds, how long to wait for a call, what a record and the files it keeps must be, and every refusal. It reads record version 12 and writes input version 1, and raises one error, `RecordRefused`, with a `kind`, for a record that is missing, not JSON, of an unknown version or of the wrong shape, or a kept file that is unusable or whose hash is not the record's. The shell carries out the effects: it writes the request, starts Shuttle, stops it past the cap (a request to stop first, then force) and reads each file once.
 - `treadle/core/place.py` and `treadle/shell/place.py`: working clones and places. In the state folder, `clones/` holds one bare clone per repository form (`repo:<owner>/<name>` or `fixture:<path>`) and `places/` one fresh place per run. A place is made by `git init` and a fetch of one commit, never by cloning a clone, so it shows no reference and no commit of another attempt. After a run the closing commit the record names is fetched, by its id, into the clone under `refs/treadle/run/<run id>`, and the reference is checked to lead to that commit. A finished place is deleted, and places an abandoned pick left are swept; removal stays inside `places/` and never follows a link. The core decides (forms, folders, reference names, the guard, what to remove); the shell runs git and removes.
 - A command that says whether a file has the shape:
@@ -41,6 +42,16 @@ python3 -m treadle place <item file> <folder>
 
 The destination folder must not exist. The example items and fixtures are in
 `samples/`.
+
+## Where a decision goes and where an effect goes
+
+A decision goes in `treadle/core/`: a plain function on values that returns a value, a named refusal or a plan of effects, and touches no disk, git, process, lock, environment or clock. An effect goes in `treadle/shell/`: it carries a plan out, reports what happened and decides nothing the core could decide. Test every decision and refusal in the core on values, with no folder made and no process started; test effects in the shell on real disk, a few.
+
+`tests/by_value/test_the_core_has_no_effects.py` holds the core to this by reading its source. A core module may import only the standard library modules on the one allow-list at the top of that file, and use only the names listed for each (`json.dumps` passes, `json.codecs` does not); it may import other core modules, and use them only as `module.name`, and nothing else from Treadle (not the shell, not a flat module). It may not use an attribute or name that starts with `_` (a class's own `self._x` and a few listed dunders excepted), or use a built-in that is not on its short list (so not `open`, `print`, `input`, `getattr`, `license`). A new import or name fails until it is added to the list. There is no list of exceptions.
+
+What the check does not claim: it judges what a core module imports and names, not what its code does with an object it is handed. A core function given a `Path` that calls `path.read_text()`, or given a callable or hook that runs a command, passes. A reviewer looks for exactly that: a core function that calls a method on a handed-in object whose result depends on the world (the disk, a process, the clock, the environment, a lock), or that hands such an object on. The shell hands the core values and plans, never an object that reaches the world. The check does close the routes through the standard library, a core module's own imports, built-ins not on its list, imports below the top of a module or renamed, underscore and frame attributes, `match` class patterns and `treadle` chains that leave the core.
+
+Every module is in the layout. Only `treadle/__init__.py` and `treadle/__main__.py` sit at the package root; `__main__` is the command line and is not checked.
 
 ## The ledger
 

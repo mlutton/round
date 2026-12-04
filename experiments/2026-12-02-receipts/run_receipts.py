@@ -30,7 +30,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 
 import mapping  # noqa: E402
-from treadle import schema  # noqa: E402
+from treadle.shell import schema  # noqa: E402
 from treadle.shell.place import make_place_from_item as make_place  # noqa: E402
 
 

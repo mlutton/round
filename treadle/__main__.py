@@ -3,8 +3,7 @@
 import sys
 from pathlib import Path
 
-from treadle import schema
-from treadle.shell import place
+from treadle.shell import place, schema
 from treadle.core import shapes
 
 USAGE = (

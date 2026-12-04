@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 
 import shuttle_link  # noqa: E402
-from treadle import schema  # noqa: E402
+from treadle.shell import schema  # noqa: E402
 
 CABINET = HERE / "cabinet"
 STAND_IN = HERE / "stand_in"

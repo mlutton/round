@@ -379,7 +379,7 @@ def make_fixture_place(fixture: Path, folder: Path) -> str:
 
 def make_place_from_item(item_file: Path, folder: Path) -> str:
     """The `place` command: read an item/0 file, make its fixture's place, return the base commit."""
-    from treadle import schema
+    from treadle.shell import schema
 
     item, problem = schema.load_document(item_file.read_bytes())
     if problem is None:
