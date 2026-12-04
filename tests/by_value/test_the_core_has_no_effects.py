@@ -1,21 +1,35 @@
 """Every module under `treadle/core/` is free of effects: a check of its source, read with `ast`.
 
 Where a module sits is its classification: the core is the folder `treadle/core/` and its
-sub-folders. The one list below says what a core module may import; anything not on it fails, so
-a new import fails until someone adds it here, on purpose. No module is excused: there is no
-baseline of exceptions, and a core module that cannot pass is changed, or its effect moves to
+sub-folders. The data below says what a core module may use; anything not on it fails, so a new
+import or a new name fails until someone adds it here, on purpose. No module is excused: there is
+no baseline of exceptions, and a core module that cannot pass is changed, or its effect moves to
 `treadle/shell/`.
 
-A core module may import:
+A core module may:
 
-- the standard library modules in `ALLOWED_STDLIB`, none of which reaches outside the process;
-- other modules of `treadle.core`.
+- import a standard library module only if it is a key of `ALLOWED_NAMES`, and use only the names
+  listed for it: `from m import n` passes when `n` is listed for `m`, and `import m` passes when
+  every use is `m.n` with `n` listed and nothing after it in the chain (so `json.codecs.open`,
+  `dataclasses.sys` and `typing.get_type_hints` fail, though each module is allowed);
+- import other modules of `treadle.core`, and use them freely;
+- not use any `treadle.` chain or import that leaves `treadle.core` (the shell, or a flat module);
+- not use an attribute or name that starts with `_`, with these exceptions: a single underscore
+  on `self` or `cls` (a class's own private state), a bare name with one leading underscore (a
+  module's own private helper, which is its own binding), and the dunders in `DUNDER_EXCEPTIONS`;
+- not mention a name in `FORBIDDEN_NAMES` (called, assigned, passed or taken as a parameter).
 
-It may not import `treadle.shell`, any other module, or mention a name in `FORBIDDEN_NAMES`
-(called, assigned or passed).
+What the check does not claim. It reads the source of the core's own statements. It does not stop
+an effect through an object the core is handed: a function that is given a `Path` and calls
+`path.read_text()`, or is given a callable and runs a command with it, passes, because no import or
+name of the effect appears in the core. Nor does it stop what a string is made to do at run time
+by a name it does not judge, or follow a value across modules. It keeps the effect out of what the
+core imports and names; that the shell hands the core only values, never an object that reaches the
+world, is held by review and by the rule in the README. Whether to close this further is the
+owner's to rule, and until it is ruled it is a known gap.
 
 `check_source` is the checking logic: source text and a module's dotted name in, a list of
-problems out. The tests of the check feed it planted modules, and the last test walks the real
+problems out. The tests of the check feed it planted modules, and the last tests walk the real
 core. These tests read source text; they make no folder and start no process.
 """
 
@@ -26,28 +40,36 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "treadle" / "core"
 
-# What a core module may import from the standard library, by top-level name. Each is plain
-# computation over values. A module not here is refused (so `os`, `subprocess`, `fcntl`, `pathlib`,
-# `shutil`, `socket`, `tempfile`, `time`, `datetime`, `random`, `sys` and any not thought of fail
-# closed). Add one only after asking: does it read the disk, the clock, the environment or a
-# process, or load a module or a name from text?
-ALLOWED_STDLIB = frozenset(
-    {
-        "collections",  # collections.abc: Mapping, Sequence, Iterable
-        "dataclasses",  # plain records
-        "hashlib",  # a hash of bytes it was handed
-        "json",  # dumps and loads over values; files are the shell's
-        "re",  # pattern matching over text
-        "typing",  # annotations
-    }
-)
+# What a core module may use from the standard library: each module, with the names of it that may
+# be used. They are the names the core uses today (and in the in-flight and place modules built to
+# the layout), each plain computation over values. A module or a name not here is refused, so `os`,
+# `subprocess`, `fcntl`, `pathlib`, `shutil`, `socket`, `tempfile`, `time`, `datetime`, `random`,
+# `sys` and any not thought of fail closed, and so does a name of a listed module that reaches the
+# world through it (`json.codecs`, `re.enum`, `typing.get_type_hints`). Add one only after asking:
+# does it read the disk, the clock, the environment or a process, return a module or an object that
+# does, or read an attribute, a frame or a module's namespace, or evaluate a name, from text?
+ALLOWED_NAMES = {
+    "collections.abc": frozenset({"Collection", "Iterable", "Mapping", "Sequence"}),  # annotations
+    "dataclasses": frozenset({"dataclass", "field"}),  # plain records
+    "hashlib": frozenset({"sha256"}),  # a hash of bytes it was handed
+    "json": frozenset({"JSONDecodeError", "dumps", "loads"}),  # over values; files are the shell's
+    "re": frozenset({"compile", "fullmatch"}),  # pattern matching over text
+    "typing": frozenset({"Any"}),  # a marker; the names that evaluate a string are not listed
+}
 
-# The package a core module may import, and the one it may not.
+# The package a core module may import from, and the one it may not.
 CORE_PACKAGE = "treadle.core"
-SHELL_PACKAGE = "treadle.shell"
-PACKAGES = ("treadle", CORE_PACKAGE)  # `from <these> import name` imports the module `name`
+ROOT_PACKAGE = "treadle"
 
-# Built-ins that reach the world, or reach it by import. A core module may not mention them at all.
+# The dunders a core module may use, each with its reason. Every other name or attribute that
+# starts with `__` is refused (`__class__`, `__subclasses__`, `__globals__`, `__loader__`,
+# `__spec__`, `__path__`, `__getattribute__`, `__dict__`, `__builtins__`, ...).
+DUNDER_EXCEPTIONS = {
+    "__init__": "an error class calls super().__init__ with its message",
+    "__name__": "the name of a type, in a refusal's text (type(error).__name__)",
+}
+
+# Built-ins that reach the world, or reach it by name. A core module may not mention them at all.
 FORBIDDEN_NAMES = frozenset(
     {
         "open", "print", "input", "exec", "eval", "compile", "__import__", "breakpoint", "builtins", "__builtins__",
@@ -65,53 +87,108 @@ def dotted_of(path: Path) -> tuple[str, bool]:
     return ".".join(parts), is_package
 
 
-def _imported(node: ast.AST, module: str, is_package: bool) -> list[str]:
-    """The modules an import statement loads, as full dotted names."""
-    if isinstance(node, ast.Import):
-        return [alias.name for alias in node.names]
-    assert isinstance(node, ast.ImportFrom)
+def _from_base(node: ast.ImportFrom, module: str, is_package: bool) -> str:
+    """The module a `from ... import` names, relative imports resolved against `module`."""
     base = node.module or ""
     if node.level:
-        # A relative import: level 1 is the package the module sits in; each more goes one up.
+        # level 1 is the package the module sits in; each more goes one up.
         here = module.split(".")
         keep = len(here) - node.level + (1 if is_package else 0)
         if keep < 1:
             raise ValueError(f"{module} imports above the package")
-        package = here[:keep]
-        base = ".".join(package + ([node.module] if node.module else []))
-    if base in PACKAGES:
-        return [f"{base}.{alias.name}" for alias in node.names]
-    return [base]
+        base = ".".join(here[:keep] + ([node.module] if node.module else []))
+    return base
 
 
-def _dotted(node: ast.Attribute) -> str:
+def _in_core(name: str) -> bool:
+    return name == CORE_PACKAGE or name.startswith(CORE_PACKAGE + ".")
+
+
+def _judge_imports(tree: ast.AST, module: str, is_package: bool, problems: list[str]) -> dict[str, str]:
+    """Judge each import; return the names it binds to a standard library module, as name -> module."""
+    bound: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if _in_core(alias.name):
+                    continue
+                if alias.name in ALLOWED_NAMES and (alias.asname or "." not in alias.name):
+                    bound[alias.asname or alias.name] = alias.name
+                elif alias.name == ROOT_PACKAGE or alias.name.startswith(ROOT_PACKAGE + "."):
+                    problems.append(f"line {node.lineno}: imports {alias.name}, which is outside {CORE_PACKAGE}")
+                else:
+                    problems.append(f"line {node.lineno}: imports {alias.name}, which is not on the allow-list")
+        elif isinstance(node, ast.ImportFrom):
+            base = _from_base(node, module, is_package)
+            for alias in node.names:
+                full = f"{base}.{alias.name}"
+                if alias.name == "*":
+                    problems.append(f"line {node.lineno}: imports * from {base}; name what is used")
+                elif base in ALLOWED_NAMES:
+                    if alias.name not in ALLOWED_NAMES[base]:
+                        problems.append(f"line {node.lineno}: imports {full}, which is not on the allow-list")
+                elif _in_core(base) or full == CORE_PACKAGE:
+                    continue
+                elif base == ROOT_PACKAGE or base.startswith(ROOT_PACKAGE + "."):
+                    problems.append(f"line {node.lineno}: imports {full}, which is outside {CORE_PACKAGE}")
+                else:
+                    problems.append(f"line {node.lineno}: imports {full}, which is not on the allow-list")
+    return bound
+
+
+def _dotted(node: ast.expr) -> str:
     """`a.b.c` for an attribute chain written on a plain name; empty when it starts on anything else."""
-    parts = [node.attr]
-    value = node.value
-    while isinstance(value, ast.Attribute):
-        parts.append(value.attr)
-        value = value.value
-    return ".".join([value.id, *reversed(parts)]) if isinstance(value, ast.Name) else ""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    return ".".join([node.id, *reversed(parts)]) if isinstance(node, ast.Name) else ""
+
+
+def _judge_uses(tree: ast.AST, bound: dict[str, str], problems: list[str]) -> None:
+    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+    for node in ast.walk(tree):
+        line = f"line {getattr(node, 'lineno', 0)}:"
+        if isinstance(node, ast.Name):
+            if node.id in FORBIDDEN_NAMES:
+                problems.append(f"{line} mentions {node.id}")
+            elif node.id.startswith("__") and node.id not in DUNDER_EXCEPTIONS:
+                problems.append(f"{line} mentions {node.id}; a name that starts with __ is refused")
+            elif node.id in bound or node.id == ROOT_PACKAGE:
+                _judge_chain(node, parents, bound.get(node.id), problems, line)
+        elif isinstance(node, ast.arg) and node.arg in FORBIDDEN_NAMES:
+            problems.append(f"{line} mentions {node.arg}")
+        elif isinstance(node, ast.Attribute) and node.attr.startswith("_"):
+            dunder = node.attr.startswith("__")
+            own = isinstance(node.value, ast.Name) and node.value.id in ("self", "cls")
+            if dunder and node.attr not in DUNDER_EXCEPTIONS:
+                problems.append(f"{line} uses .{node.attr}; an attribute that starts with __ is refused")
+            elif not dunder and not own:
+                problems.append(f"{line} uses .{node.attr}; a private attribute is read only on self or cls")
+
+
+def _judge_chain(name: ast.Name, parents: dict, module: str | None, problems: list[str], line: str) -> None:
+    """A use of a name bound to a standard library module, or of `treadle`: judge the chain after it."""
+    parent = parents.get(name)
+    onward = isinstance(parent, ast.Attribute) and parent.value is name
+    if module is None:  # `treadle`: the chain must go on into the core
+        if not (onward and parent.attr == "core"):
+            problems.append(f"{line} reaches {_dotted(parent) if onward else name.id}, which is outside {CORE_PACKAGE}")
+        return
+    if not onward:
+        problems.append(f"{line} uses the module {module} itself; use only its listed names")
+    elif parent.attr not in ALLOWED_NAMES[module]:
+        problems.append(f"{line} uses {module}.{parent.attr}, which is not on the allow-list")
+    elif isinstance(parents.get(parent), ast.Attribute) and parents[parent].value is parent:
+        problems.append(f"{line} goes on past {module}.{parent.attr}; use only the listed name")
 
 
 def check_source(source: str, module: str, is_package: bool = False) -> list[str]:
     """Every way `source`, the module named `module`, is not free of effects; empty when it is."""
-    problems = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            for target in _imported(node, module, is_package):
-                if target == SHELL_PACKAGE or target.startswith(SHELL_PACKAGE + "."):
-                    problems.append(f"line {node.lineno}: imports {target}; the core never imports the shell")
-                elif target == CORE_PACKAGE or target.startswith(CORE_PACKAGE + "."):
-                    continue
-                elif target.split(".")[0] not in ALLOWED_STDLIB:
-                    problems.append(f"line {node.lineno}: imports {target}, which is not on the allow-list")
-        elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
-            problems.append(f"line {node.lineno}: mentions {node.id}")
-        elif isinstance(node, ast.arg) and node.arg in FORBIDDEN_NAMES:
-            problems.append(f"line {node.lineno}: mentions {node.arg}")
-        elif isinstance(node, ast.Attribute) and _dotted(node) == SHELL_PACKAGE:
-            problems.append(f"line {node.lineno}: reaches {SHELL_PACKAGE}; the core never reaches the shell")
+    tree = ast.parse(source)
+    problems: list[str] = []
+    bound = _judge_imports(tree, module, is_package, problems)
+    _judge_uses(tree, bound, problems)
     return problems
 
 
@@ -125,13 +202,24 @@ class TheCheckFails(unittest.TestCase):
     def problems(self, source: str, module: str = "treadle.core.planted") -> list[str]:
         return check_source(source, module)
 
+    def fails(self, source: str, said: str | None = None) -> None:
+        found = self.problems(source + "\n")
+        self.assertTrue(found, f"passed: {source!r}")
+        if said is not None:
+            self.assertTrue(any(said in line for line in found), found)
+
     def test_a_clean_module_passes(self):
         source = (
-            "import json\nimport re\nimport hashlib\nfrom collections.abc import Mapping\n"
-            "from dataclasses import dataclass\nfrom typing import Any\n"
+            "import json\nimport re\nimport hashlib\nimport typing\nimport dataclasses as dc\n"
+            "from collections.abc import Mapping, Sequence\n"
+            "from dataclasses import dataclass, field\nfrom typing import Any\n"
             "from treadle.core import shapes\nfrom treadle.core.ledger import x\nimport treadle.core.schema\n"
             "from . import ledger\nfrom .ledger import y\n"
-            "def f(a): return re.compile(a).pattern\n"
+            "class E(Exception):\n    def __init__(self, m):\n        super().__init__(m)\n        self._m = m\n"
+            "    def __post_init__(self): pass\n"
+            "def _helper(a): return a\n"
+            "def f(a, e: typing.Any): return (re.compile(a).pattern, json.dumps(a), hashlib.sha256(b'').hexdigest(),"
+            " type(e).__name__, _helper(a), treadle.core.schema.judge, dc.field(), json.JSONDecodeError)\n"
         )
         self.assertEqual(self.problems(source), [])
 
@@ -153,6 +241,8 @@ class TheCheckFails(unittest.TestCase):
             "from datetime import datetime",
             "import importlib",
             "import contextlib",
+            "from os import *",
+            "import collections.abc",
         ):
             with self.subTest(statement=statement):
                 self.assertEqual(len(self.problems(statement + "\n")), 1)
@@ -161,6 +251,91 @@ class TheCheckFails(unittest.TestCase):
         found = self.problems("import secrets\n")
         self.assertEqual(len(found), 1)
         self.assertIn("allow-list", found[0])
+
+    def test_a_name_nobody_listed_fails_from_an_allowed_module(self):
+        for statement in (
+            "from typing import get_type_hints",
+            "from json import codecs",
+            "from re import enum",
+            "from dataclasses import sys",
+            "from collections import deque",
+            "from hashlib import file_digest",
+        ):
+            with self.subTest(statement=statement):
+                self.fails(statement, "allow-list")
+
+    def test_an_allowed_module_does_not_hand_out_the_world(self):
+        for source in (
+            "import json\ndef f(p): return json.codecs.open(p).read()",
+            "import dataclasses\ndef f(p): return dataclasses.builtins.open(p).read()",
+            "import dataclasses\ndef f(): return dataclasses.sys.modules['os'].system('true')",
+            "import typing\ndef f(): return typing.sys.modules['subprocess']",
+            "import collections\ndef f(): return collections._sys.modules['os'].environ",
+            "import re\ndef f(): return re.enum.sys.argv",
+            "import dataclasses\ndef f(x): return dataclasses.inspect.getsource(x)",
+            "import hashlib\ndef f(fp): return hashlib.file_digest(fp, 'sha256')",
+            "import typing\ndef f(): return typing.operator.attrgetter('system')",
+            "import re\ndef f(): return re.functools",
+            "import json\ndef f(): return json.decoder.re",
+            "import dataclasses as d\nf = d.sys.exit",
+            "import typing\ndef f(x: \"__import__('os').getpid()\"): pass\ndef g(): return typing.get_type_hints(f)",
+            "import json\nx = json.dumps.__globals__",
+        ):
+            with self.subTest(source=source):
+                self.fails(source)
+
+    def test_a_chain_past_a_listed_name_fails(self):
+        self.fails("import json\nx = json.JSONDecodeError.args", "past json.JSONDecodeError")
+        self.fails("import json\nx = json", "the module json itself")
+        self.fails("import json\nf(json)", "the module json itself")
+
+    def test_dunders_and_private_attributes_fail(self):
+        for source in (
+            "def f():\n    for c in ().__class__.__base__.__subclasses__():\n        return c.__init__.__globals__['system']('true')",
+            "def g(): pass\ndef f(p): return g.__globals__['__builtins__']['open'](p)",
+            "def f(p): return __loader__.get_data(p)",
+            "def f(p): return __spec__.loader.get_data(p)",
+            "def f(m, n): return type(m).__dict__[n]",
+            "def f(m): return object.__getattribute__(m, 'system')",
+            "def f(): return f.__builtins__['open']",
+            "def f(): return f.__globals__['__builtins__'].__import__('os')",
+            "def f():\n    try:\n        1/0\n    except Exception as e:\n        return e.__traceback__.tb_frame.f_back.f_globals",
+            "def f(x=().__class__.__base__.__subclasses__()): return x",
+            "__path__.append('/x')",
+            "x = __file__",
+            "import treadle.core\ndef f(): return treadle.__dict__['shell']",
+            "import treadle.core as c\ndef f(): return c.__package__",
+            "def f(m): return m._private",
+            "def f(): return other._hidden",
+            "import re\ndef f(): return re._compile",
+        ):
+            with self.subTest(source=source):
+                self.fails(source)
+
+    def test_a_private_attribute_of_self_or_cls_passes(self):
+        self.assertEqual(self.problems("class A:\n    def f(self): return self._x\n    @classmethod\n    def g(cls): return cls._y\n"), [])
+
+    def test_an_exception_dunder_passes_and_is_explained(self):
+        self.assertEqual(self.problems("def f(e): return type(e).__name__\n"), [])
+        for name, reason in DUNDER_EXCEPTIONS.items():
+            self.assertTrue(name.startswith("__") and reason, name)
+
+    def test_a_treadle_chain_that_leaves_the_core_fails(self):
+        for source in (
+            "import treadle.core.schema\ndef f(): return treadle.place",
+            "import treadle.core.schema\ndef f(): return treadle.shell.ledger.Ledger",
+            "import treadle.core\ntreadle.shell.ledger.Ledger",
+            "def f(): return treadle.place.make_place",
+            "import treadle.core\ndef f(): return treadle",
+            "from treadle import schema",
+            "from treadle import place",
+            "import treadle.place",
+            "import treadle",
+            "from treadle import *",
+            "from treadle.core import *",
+        ):
+            with self.subTest(source=source):
+                self.fails(source)
 
     def test_an_import_from_the_shell_fails(self):
         for statement in (
@@ -174,12 +349,12 @@ class TheCheckFails(unittest.TestCase):
             with self.subTest(statement=statement):
                 found = self.problems(statement + "\n")
                 self.assertEqual(len(found), 1)
-                self.assertIn("never imports the shell", found[0])
+                self.assertIn("outside treadle.core", found[0])
 
     def test_a_planted_open_print_or_input_fails(self):
         for source in (
             "open('x')",
-            "def f():\n    return open('x').read()\n",
+            "def f():\n    return open('x').read()",
             "print('x')",
             "input()",
             "reader = open",
@@ -192,7 +367,11 @@ class TheCheckFails(unittest.TestCase):
             "builtins",
             "__builtins__",
             "getattr(json, 'x')",
+            "setattr(a, 'b', 1)",
             "globals()",
+            "locals()",
+            "vars(a)",
+            "exit()",
             "def f(print): pass",
         ):
             with self.subTest(source=source):
@@ -202,25 +381,23 @@ class TheCheckFails(unittest.TestCase):
     def test_a_method_that_shares_a_forbidden_name_is_not_the_builtin(self):
         self.assertEqual(self.problems("import re\nre.compile('a')\nx.open\n"), [])
 
-    def test_reaching_the_shell_by_attribute_fails(self):
-        found = self.problems("import treadle.core\ntreadle.shell.ledger.Ledger\n")
-        self.assertEqual(len(found), 1)
-        self.assertIn("never reaches the shell", found[0])
+    def test_known_gap_an_effect_through_an_object_the_core_is_handed_passes(self):
+        # Pinned so the gap is stated, not hidden: see "What the check does not claim" above.
+        for source in ("def f(path): return path.read_text()", "def f(run): return run(['git', 'status'])"):
+            self.assertEqual(self.problems(source + "\n"), [])
 
-    def test_a_non_core_treadle_module_fails(self):
-        self.assertEqual(len(self.problems("from treadle import schema\nimport treadle.place\n")), 2)
+    def test_a_problem_names_its_line(self):
+        self.assertTrue(self.problems("import json\nimport os\n")[0].startswith("line 2:"))
 
     def test_an_import_above_the_package_is_an_error(self):
         with self.assertRaises(ValueError):
             check_source("from ... import x\n", "treadle.core.m")
 
-    def test_a_problem_names_its_line(self):
-        self.assertTrue(self.problems("import json\nimport os\n")[0].startswith("line 2:"))
-
     def test_a_relative_import_is_judged_by_where_it_lands(self):
         self.assertEqual(check_source("from . import x\n", "treadle.core", True), [])
         self.assertEqual(check_source("from .. import core\n", "treadle.core.sub.m"), [])
         self.assertEqual(len(check_source("from .. import shell\n", "treadle.core.m")), 1)
+        self.assertEqual(len(check_source("from .. import place\n", "treadle.core.m")), 1)
 
     def test_a_module_that_is_not_python_fails_loudly(self):
         with self.assertRaises(SyntaxError):

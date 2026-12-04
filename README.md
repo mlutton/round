@@ -46,7 +46,11 @@ The destination folder must not exist. The example items and fixtures are in
 
 A decision goes in `treadle/core/`: a plain function on values that returns a value, a named refusal or a plan of effects, and touches no disk, git, process, lock, environment or clock. An effect goes in `treadle/shell/`: it carries a plan out, reports what happened and decides nothing the core could decide. Test every decision and refusal in the core on values, with no folder made and no process started; test effects in the shell on real disk, a few.
 
-`tests/by_value/test_the_core_has_no_effects.py` holds the core to this by reading its source. A core module may import only the standard library modules on the one allow-list at the top of that file, and other core modules; it may not import the shell, or mention `open`, `print`, `input` and a few other built-ins. A new import fails until it is added to the list. There is no list of exceptions. `treadle/place.py` is the one module still outside the layout.
+`tests/by_value/test_the_core_has_no_effects.py` holds the core to this by reading its source. A core module may import only the standard library modules on the one allow-list at the top of that file, and use only the names listed for each (`json.dumps` passes, `json.codecs` does not); it may import other core modules and nothing else from Treadle (not the shell, not a flat module). It may not use an attribute or name that starts with `_` (a class's own `self._x` and a few listed dunders excepted), or mention `open`, `print`, `input`, `getattr` and a few other built-ins. A new import or name fails until it is added to the list. There is no list of exceptions.
+
+What the check does not claim: it judges what a core module imports and names, not what it does with an object it is handed. A core function given a `Path` that calls `path.read_text()`, or given a callable that runs a command, passes. Keeping the core to values, and the shell the only place that holds a path, a process or a clock, is also a matter for review.
+
+Outside the layout: `treadle/place.py` is the one flat module not yet moved into it. `treadle/__init__.py` and `treadle/__main__.py` sit at the package root; `__main__` is the command line and is not checked.
 
 ## The ledger
 
