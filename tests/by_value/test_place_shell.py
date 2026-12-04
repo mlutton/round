@@ -236,8 +236,27 @@ class RefusalsAreThePlaceModulesOwnTests(Base):
         os.rename(clone, self.root / "moved.git")
         clone.symlink_to(elsewhere)
         with self.assertRaises(place.PlaceError):
-            place.snapshot_fixture(clone, self.items / "fx")
+            place.snapshot_fixture(self.state, clone, self.items / "fx")
         self.assertEqual(list(elsewhere.iterdir()), [])
+
+
+class SnapshotReferenceTests(Base):
+    def test_a_mount_at_clones_is_refused_on_the_snapshot_path(self):
+        from unittest import mock
+
+        self.first("p1")
+        clone = self.state / "clones" / "fixture" / "fx.git"
+        real = place.state_folder.mount_id
+        patched = lambda fd: real(fd) + 1 if os.readlink(f"/proc/self/fd/{fd}").endswith("/state/clones") else real(fd)
+        with mock.patch.object(place.state_folder, "mount_id", patched):
+            with self.assertRaises(place.PlaceError) as caught:
+                place.snapshot_fixture(self.state, clone, self.items / "fx")
+        self.assertEqual(caught.exception.refusal.code, "other_mount")
+
+    def test_a_clone_outside_the_state_folder_is_refused(self):
+        with self.assertRaises(place.PlaceError) as caught:
+            place.snapshot_fixture(self.state, self.root / "elsewhere.git", self.items / "fx")
+        self.assertEqual(caught.exception.refusal.code, "leaves_folder")
 
 
 class RelativePathTests(Base):

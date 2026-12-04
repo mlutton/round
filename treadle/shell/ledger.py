@@ -344,7 +344,10 @@ class Ledger:
         """
         _ok(core.check_message(message))
         with self._locked():
-            self._restore()  # leftovers of a process that died mid-write
+            try:
+                self._restore()  # leftovers of a process that died mid-write
+            except state_folder.StateFolderError as error:
+                raise WriteFailed(core.failure_message(error).message) from error
             try:
                 tx = Write(self)
                 try:

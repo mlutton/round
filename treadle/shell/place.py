@@ -97,15 +97,18 @@ def has_commit(clone: Path, commit: str) -> bool:
     return True
 
 
-def snapshot_fixture(clone: Path, fixture: Path) -> str:
+def snapshot_fixture(state: Path, clone: Path, fixture: Path) -> str:
     """Commit a fixture folder's files into its clone, with fixed dates, and return the commit.
 
     The same files always give the same commit. The commit is kept under a reference named by
     its own id. The fixture is read in place, never changed.
     """
     fixture = state_folder.real_path(fixture)
+    state = state_folder.real_path(state)
     with _place_errors(core.CLONES):
-        with state_folder.Folder.open_at(clone) as held:  # each part of the path is opened without following a link
+        relative = _ok(core.relative_to(str(state), str(clone)))
+        # reached from the open state folder, so its device and mount are the reference and no link is followed
+        with state_folder.open_state(state) as root, root.descend_path(relative, make=False) as held:
             scratch = held.make_scratch("index-")  # its own name: runs do not share an index
             try:
                 env = {
@@ -169,7 +172,7 @@ def first_place(state: Path, place_id: str, place: Mapping, items: Path, outcome
                 kind = state_folder.kind_of(fixture)
             if kind != "folder":
                 raise PlaceError(core.refuse(core.FORM, "fixture_not_a_folder", f"fixture is not a plain folder (a link or missing): {fixture}"))
-        commit = snapshot_fixture(clone, fixture)
+        commit = snapshot_fixture(state, clone, fixture)
     else:
         commit = source.commit
         if not has_commit(clone, commit):
@@ -280,7 +283,7 @@ def make_fixture_place(fixture: Path, folder: Path) -> str:
         clone = state_folder.real_path(scratch) / "clone.git"  # real: its parts are opened without following a link
         clone.mkdir()
         _git(clone, *core.init_clone_args())
-        commit = snapshot_fixture(clone, fixture)
+        commit = snapshot_fixture(state_folder.real_path(scratch), clone, fixture)
         folder.mkdir()
         try:
             for command in _ok(core.place_commands(str(clone), commit)):

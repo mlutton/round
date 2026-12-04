@@ -94,7 +94,7 @@ class OpeningTests(Base):
     def test_a_link_in_place_of_the_state_folder_is_not_followed(self):
         link = self.root / "state-link"
         link.symlink_to(self.victim)
-        self.assertEqual(self.refusal(Folder.open_at, link).code, "not_a_folder")
+        self.assertEqual(self.refusal(Folder._open_at, link).code, "not_a_folder")
         self.assertVictimUntouched()
 
     def test_a_link_in_place_of_a_folder_is_not_followed(self):
@@ -434,27 +434,55 @@ class OpenAtTests(Base):
     def test_a_link_at_a_middle_part_of_the_path_is_not_followed(self):
         (self.victim / "inner" / "deep").mkdir()
         (self.state / "a").symlink_to(self.victim)
-        refusal = self.refusal(Folder.open_at, self.state / "a" / "inner" / "deep")
+        refusal = self.refusal(Folder._open_at, self.state / "a" / "inner" / "deep")
         self.assertEqual(refusal.code, "not_a_folder")
 
     def test_a_link_at_the_last_part_is_not_followed(self):
         (self.state / "a").symlink_to(self.victim)
-        self.assertEqual(self.refusal(Folder.open_at, self.state / "a").code, "not_a_folder")
+        self.assertEqual(self.refusal(Folder._open_at, self.state / "a").code, "not_a_folder")
 
     def test_a_real_path_is_opened_and_its_own_device_and_mount_are_its_reference(self):
-        with Folder.open_at(self.victim / "inner") as folder:
+        with Folder._open_at(self.victim / "inner") as folder:
             self.assertEqual(folder.path, str(self.victim / "inner"))
             self.assertEqual(folder.root, (helper.identity(folder.fd)[0], helper.mount_id(folder.fd)))
 
     def test_a_path_that_is_not_absolute_or_has_dots_is_refused(self):
         for path in ("state", "./state", f"{self.state}/../state", f"{self.state}/."):
             with self.subTest(path):
-                self.assertEqual(self.refusal(Folder.open_at, path).code, "cannot_open")
+                self.assertEqual(self.refusal(Folder._open_at, path).code, "cannot_open")
+
+    def test_an_ancestor_that_can_be_searched_but_not_read_does_not_stop_it(self):
+        ancestor = self.root / "ancestor"
+        (ancestor / "state").mkdir(parents=True)
+        ancestor.chmod(0o311)
+        self.addCleanup(ancestor.chmod, 0o700)
+        if os.access(ancestor, os.R_OK):
+            self.skipTest("permissions are not enforced for this user")
+        with helper.open_state(ancestor / "state") as folder:
+            folder.make("places")
+        self.assertTrue((ancestor / "state" / "places").is_dir())
+
+    def test_it_is_private_to_the_helper(self):
+        self.assertFalse(hasattr(Folder, "open_at"))
 
     def test_a_missing_or_file_part_is_a_refusal(self):
         (self.state / "f").write_text("x")
-        self.assertEqual(self.refusal(Folder.open_at, self.state / "nothing").code, "cannot_open")
-        self.assertEqual(self.refusal(Folder.open_at, self.state / "f" / "x").code, "not_a_folder")
+        self.assertEqual(self.refusal(Folder._open_at, self.state / "nothing").code, "cannot_open")
+        self.assertEqual(self.refusal(Folder._open_at, self.state / "f" / "x").code, "not_a_folder")
+
+
+class RelativeToTests(unittest.TestCase):
+    def test_a_path_strictly_inside_gives_its_relative_text(self):
+        from treadle.core import state_folder as core
+
+        self.assertEqual(core.relative_to("/s", "/s/clones/a.git"), "clones/a.git")
+        self.assertEqual(core.relative_to("/s/", "/s/clones"), "clones")
+
+    def test_anything_else_is_refused(self):
+        from treadle.core import state_folder as core
+
+        for path in ("/s", "/s/", "/other/x", "/sx/y", "/s/../x", "/s/a/../b", "/s//a", "relative", None):
+            self.assertIsInstance(core.relative_to("/s", path), core.Refusal, path)
 
 
 class NoRawErrorTests(Base):

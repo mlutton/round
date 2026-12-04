@@ -230,6 +230,7 @@ def plan_removal(name: object, kind: str) -> Removal | Refusal:
 
 parse_mount_id = state_folder.parse_mount_id  # decided with the state folder's removal
 plan_entry = state_folder.plan_entry
+relative_to = state_folder.relative_to
 
 
 def refusal_for(refusal: Refusal, folder: str) -> Refusal:

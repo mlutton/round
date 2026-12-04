@@ -69,6 +69,16 @@ def parts_of(relative: object) -> tuple[str, ...] | Refusal:
     return parts
 
 
+def relative_to(folder: str, path: str) -> str | Refusal:
+    """The path below `folder` that `path` is, as text for `parts_of`; a refusal if `path` is not strictly inside it."""
+    prefix = folder.rstrip("/") + "/"
+    if not isinstance(path, str) or not path.startswith(prefix) or path == prefix:
+        return _refuse(UNSAFE, "leaves_folder", f"{path!r} is not inside the state folder {folder!r}")
+    relative = path[len(prefix):]
+    refusal = parts_of(relative)
+    return refusal if isinstance(refusal, Refusal) else relative
+
+
 def kind_of_mode(mode: int) -> str:
     """What an entry is, from its mode as `lstat` gives it (a link is not followed): folder, link or other."""
     kind = mode & MODE_TYPE_MASK

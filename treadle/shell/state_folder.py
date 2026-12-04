@@ -10,7 +10,7 @@ How it is safe:
   resolved; from there every part is opened without following a link. Every folder below it is
   opened relative to the descriptor of the one above, with `O_NOFOLLOW | O_DIRECTORY`, so a link or
   a file in the way is refused, never followed, and the work cannot leave the folder even if a path
-  is swapped meanwhile. `Folder.open_at` opens each part of a path the same way, from the root.
+  is swapped meanwhile. The state folder is opened by `_open_at`, which opens each part of its path the same way, from the root.
 - The device and mount of the state folder are the reference for every folder under it: a folder
   that is on another device or mount (a bind mount has the same device, so the mount id is compared
   too) is refused when it is opened, and is never entered when removing.
@@ -58,6 +58,7 @@ def _ok(result):
 
 
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+ANCESTOR_FLAGS = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW  # to search through a folder that need not be readable
 
 
 # Paths that are not under a descriptor: made absolute, or only looked at
@@ -148,24 +149,26 @@ class Folder:
     # Opening and making
 
     @classmethod
-    def open_at(cls, path: str | Path) -> "Folder":
+    def _open_at(cls, path: str | Path) -> "Folder":
         """Open a folder by an absolute path, each part without following a link, from the root down.
 
-        For a folder this module made or was given by `ensure_clone`; the path must already be real.
-        The folder is the reference for its own device and mount.
+        Private to this module: it is how the state folder itself is opened, and the folder it gives is its own
+        device and mount reference. Every other folder is reached by `descend` from the state folder, so the
+        state folder stays the reference. The parts above the last are opened for search only (`O_PATH`), so an
+        ancestor that can be searched but not read does not stop it.
         """
         text = str(path)
-        parts = text.split("/")
+        parts = [part for part in text.split("/") if part]
         if not text.startswith("/") or any(part in (".", "..") for part in parts):
             raise StateFolderError(core.failure("cannot_open", text, "opened", "it is not an absolute path without . or .."))
         try:
             fd = os.open("/", DIRECTORY_FLAGS)
             try:
-                for part in parts:
-                    if part:
-                        below = os.open(part, DIRECTORY_FLAGS, dir_fd=fd)
-                        os.close(fd)
-                        fd = below
+                for number, part in enumerate(parts):
+                    flags = DIRECTORY_FLAGS if number == len(parts) - 1 else ANCESTOR_FLAGS
+                    below = os.open(part, flags, dir_fd=fd)
+                    os.close(fd)
+                    fd = below
                 return cls(fd, text, (identity(fd)[0], mount_id(fd)))
             except BaseException:
                 os.close(fd)
@@ -302,7 +305,7 @@ class Folder:
 
 def open_state(state: str | Path) -> Folder:
     """The state folder: its path made absolute once, then opened part by part without following a link."""
-    return Folder.open_at(real_path(state))
+    return Folder._open_at(real_path(state))
 
 
 def _open_failure(path: str, error: OSError) -> core.Refusal:

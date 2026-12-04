@@ -168,6 +168,19 @@ class WriteTests(Base):
 
 
 class FailureTests(Base):
+    def test_a_state_folder_refusal_while_clearing_leftovers_is_the_ledgers_own_error(self):
+        from unittest import mock
+
+        from treadle.core import state_folder as folder_core
+        from treadle.shell import state_folder
+
+        refusal = folder_core.failure("cannot_look", "picks", "looked at", "Permission denied")
+        with mock.patch.object(state_folder, "kind_of", side_effect=state_folder.StateFolderError(refusal)):
+            with self.assertRaises(WriteFailed) as caught:
+                self.start()
+        self.assertIn("Permission denied", str(caught.exception))
+        self.assertEqual(self.ledger.picks(), [])
+
     def assert_clean_and_unchanged(self, before):
         self.assertEqual(self.commits(), before)
         self.assertEqual(git(self.ledger.path, "status", "--porcelain"), "")

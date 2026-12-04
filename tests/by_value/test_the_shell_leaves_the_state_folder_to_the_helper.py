@@ -23,11 +23,15 @@ where nothing yet keeps it out, saying so. A new call, a call in another functio
 listed, and an entry that no longer matches a call, all fail. The list is the review: a reviewer reads each reason.
 The routes that remain unclaimed:
 
-- A method is judged by its name, whatever its receiver, against `BANNED_METHODS`, which holds every `pathlib.Path`
-  method that reaches the disk on Python 3.11 through 3.14 (including `move`, `copy`, `move_into`, `copy_into`,
-  `walk`, `is_junction`, `owner`, `group`). A method of another class that shares a name is flagged too (rename it, or
-  list it with a reason). `.replace` with exactly one argument is `Path.replace`; with other arguments it is
-  `str.replace` and is not judged. A method a future Python adds to `Path` is not known until it is added here.
+- A method is judged by its name, whatever its receiver, and on every chain, including one read off a name a Treadle
+  module imported (`state_folder.Path.unlink`): the names in `BANNED_METHODS` are the public `pathlib.Path` methods
+  that reach the disk on Python 3.11 through 3.14 (including `move`, `copy`, `move_into`, `copy_into`, `walk`,
+  `is_junction`, `owner`, `group`). A method of another class that shares a name is flagged too (rename it, or list it
+  with a reason). A reference counts as a call (`rep = Path.replace`). `.replace` passes only as a call with exactly
+  two plain positional arguments (`str.replace(old, new)`); any other use is `Path.replace` and must be listed.
+- A private attribute (`_name`) on any receiver other than `self` or `cls` is listed like a call, so `Path(p)._delete()`
+  and a class-pattern keyword `_delete=` fail until listed with a reason. A private method of `Path` that a future
+  Python adds is covered by this rule; a public one is not known until added to `BANNED_METHODS`.
 - Names off an object whose type is not known from source: a method not on the list, called on a value that reaches
   the disk by another route (a callable or a `Path` handed in), is not seen. Only the attribute names in
   `DOOR_ATTRIBUTES` (a module an object hands out: `.os`, `.sys`, `.parser`) are refused on any receiver.
@@ -168,6 +172,12 @@ ALLOWED_CALLS = {
     ("treadle.shell.ledger", "Write._facts", "os.listdir"): (1, f"a pick's folder in {LEDGER}"),
     ("treadle.shell.ledger", "Write._do", ".mkdir"): (1, f"a pick's folder in {LEDGER}"),
     ("treadle.shell.ledger", "Write._do", "open"): (2, f"a pick's files in {LEDGER}"),
+    ("treadle.shell.ledger", "Ledger._open_at", "._git"): (3, "a private method of the Ledger class, called by the class's own classmethod on the instance it just made; no disk call of its own"),
+    ("treadle.shell.ledger", "Ledger._open_at", "._locked"): (1, "a private method of the Ledger class, called by the class's own classmethod on the instance it just made"),
+    ("treadle.shell.ledger", "Ledger._open_at", "._show"): (1, "a private method of the Ledger class, called by the class's own classmethod on the instance it just made"),
+    ("treadle.shell.ledger", "Ledger._open_at", "._succeeds"): (1, "a private method of the Ledger class, called by the class's own classmethod on the instance it just made"),
+    ("treadle.shell.ledger", "Ledger.write", "._open"): (1, "the private state of the Write object that Ledger.write made and closes"),
+    ("treadle.shell.ledger", "Ledger.write", "._broken"): (1, "the private state of the Write object that Ledger.write made and checks"),
     ("treadle.shell.place", "make_fixture_place", ".mkdir"): (2, f"the scratch clone (in a temporary folder) and the destination of the `place` command: {PLACE_COMMAND}"),
     ("treadle.shell.place", "make_fixture_place", "shutil.rmtree"): (1, f"the destination the `place` command made itself, after a failure: {PLACE_COMMAND}"),
     ("treadle.shell.place", "make_fixture_place", "tempfile.TemporaryDirectory"): (1, "the `place` command's scratch folder, in the system's temporary folder"),
@@ -318,14 +328,30 @@ def _judge_name(node, aliases, parents, enclosing, found, problems, line) -> Non
         problems.append(f"{line} mentions {name}; a name that starts with __ is refused")
 
 
-def _judge_method_name(attr, node, enclosing, found, problems, line) -> None:
-    """The rules for an attribute read on any receiver, or a keyword of a class pattern, which reads one."""
+def _judge_method_name(attr, node, enclosing, found, problems, line, own=False) -> None:
+    """The rules for an attribute read on any receiver, or a keyword of a class pattern, which reads one.
+
+    `own` is a read on `self` or `cls`: a class's own private state.
+    """
     if attr.startswith("__") and attr not in DUNDERS_ALLOWED:
         problems.append(f"{line} uses .{attr}; an attribute that starts with __ is refused")
+    elif attr.startswith("_") and not attr.startswith("__") and not own:
+        found[(enclosing(node), "." + attr)] += 1  # a private attribute of another object: listed, with a reason
     elif attr in DOOR_ATTRIBUTES:
         problems.append(f"{line} uses .{attr}, which hands out a module")
     elif attr in BANNED_METHODS:
         found[(enclosing(node), "." + attr)] += 1
+
+
+def _is_str_replace(node: ast.Attribute, parent) -> bool:
+    """`.replace` as a call with exactly two plain positional arguments: `str.replace`, never `Path.replace`."""
+    return (
+        isinstance(parent, ast.Call)
+        and parent.func is node
+        and len(parent.args) == 2
+        and not parent.keywords
+        and not any(isinstance(arg, ast.Starred) for arg in parent.args)
+    )
 
 
 def _judge_attribute(node, aliases, parents, enclosing, found, problems, line) -> None:
@@ -339,20 +365,19 @@ def _judge_attribute(node, aliases, parents, enclosing, found, problems, line) -
                 problems.append(f"{line} reaches {resolved}, a standard library module a Treadle module imported itself")
             if _treadle_private(segments):
                 problems.append(f"{line} reaches {resolved}; a name that starts with _ is private to its module")
-            return
-        if base in MODULES_AS_NAMES:  # the first name read off an allowed module
+            # no return: a method read off a name a Treadle module imported (`state_folder.Path.unlink`) is judged too
+        elif base in MODULES_AS_NAMES:  # the first name read off an allowed module
             if _is_wrapped(base, attr):
                 found[(enclosing(node), resolved)] += 1
             elif not _is_allowed_name(base, attr):
                 problems.append(f"{line} uses {resolved}, which is not on the allow-list of names of {base}")
             return
-    parent = parents.get(node)
-    if attr == "replace":  # Path.replace takes one argument; str.replace takes two or three
-        if isinstance(parent, ast.Call) and parent.func is node and len(parent.args) == 1 and not parent.keywords \
-                and not isinstance(parent.args[0], ast.Starred):
+    if attr == "replace":  # a reference to it, or a call that is not plainly str.replace(old, new), is Path.replace
+        if not _is_str_replace(node, parents.get(node)):
             found[(enclosing(node), ".replace")] += 1
         return
-    _judge_method_name(attr, node, enclosing, found, problems, line)
+    own = isinstance(node.value, ast.Name) and node.value.id in ("self", "cls")
+    _judge_method_name(attr, node, enclosing, found, problems, line, own)
 
 
 def shell_modules() -> list[Path]:
@@ -540,6 +565,32 @@ class TheRoutesAroundTheListsAreClosed(unittest.TestCase):
         self.assertFailsWith("from treadle.shell.state_folder import _remove_entry as r\n\ndef f():\n    r(1, 'x', (1, 1))\n", "starts with _")
         self.assertFailsWith("import treadle.shell.place as p\n\ndef f():\n    p._git('x')\n", "private")
         self.assertEqual(self.problems("from treadle.shell import state_folder\n\ndef f(p):\n    return state_folder.real_path(p)\n"), [])
+
+    def test_a_method_read_off_a_name_a_treadle_module_imported_is_judged(self):
+        for source in ("from treadle.shell import state_folder\n\ndef f(p):\n    state_folder.Path.unlink(p)\n",
+                       "from treadle.shell import shuttle\n\ndef f(p):\n    shuttle.Path.mkdir(p)\n",
+                       "import treadle.shell.place as pl\n\ndef f(p):\n    pl.Path(p).unlink()\n"):
+            with self.subTest(source):
+                self.assertTrue(any("call(s) of ." in p for p in self.problems(source)), source)
+
+    def test_a_private_attribute_of_another_object_is_listed_not_free(self):
+        for source in ("from pathlib import Path\n\ndef f(p):\n    Path(p)._delete()\n",
+                       "from pathlib import Path\n\ndef f(p, q):\n    Path(q)._copy_from(Path(p))\n",
+                       "from pathlib import Path\n\ndef f(p):\n    match Path(p):\n        case Path(_delete=d):\n            d()\n"):
+            with self.subTest(source):
+                self.assertFailsWith(source, "call(s) of ._")
+        self.assertEqual(self.problems("class C:\n    def f(self):\n        return self._x\n    @classmethod\n    def g(cls):\n        return cls._y\n"), [])
+
+    def test_replace_is_str_replace_only_as_a_call_with_two_plain_arguments(self):
+        for source in ("from pathlib import Path\n\ndef f(p, q):\n    Path(p).replace(target=q)\n",
+                       "from pathlib import Path\n\ndef f(p, q):\n    Path(p).replace(*[q])\n",
+                       "from pathlib import Path\n\ndef f(p, q):\n    rep = Path.replace\n    rep(Path(p), q)\n",
+                       "def f(p, q):\n    p.replace(q)\n",
+                       "def f(s):\n    return s.replace('a', 'b', 1)\n",
+                       "def f(s, a):\n    return s.replace(*a)\n"):
+            with self.subTest(source):
+                self.assertFailsWith(source, "call(s) of .replace")
+        self.assertEqual(self.problems("def f(s):\n    return s.replace('a', 'b')\n"), [])
 
     def test_the_names_that_are_allowed_are_used_and_exact(self):
         self.assertEqual(self.problems("import os\nimport os.path\n\ndef f(a):\n    return os.path.join(a, os.environ['X']), os.O_RDWR, os.getpid()\n"), [])
