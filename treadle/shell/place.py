@@ -223,7 +223,8 @@ def keep_closing(state: Path, repository: str, place_id: str, run_id: str, closi
     try:
         _ok(core.check_head(_git(clone, "rev-parse", "--verify", f"{reference}^{{commit}}"), closing))
     except PlaceError:
-        _git_succeeds(clone, "update-ref", "-d", reference)  # the reference was ours; a refused keep leaves none
+        if existing is None:  # the reference was made by this keep; one that was already there stays
+            _git_succeeds(clone, "update-ref", "-d", reference)
         raise
     return reference
 
@@ -242,19 +243,19 @@ def next_place(state: Path, repository: str, place_id: str, closing: str) -> Pat
 
 def _open_places(state: Path) -> int:
     """Open the state folder's `places/` folder (made if missing) without following a link; return its descriptor."""
-    state_fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    path = str(state / core.PLACES)
     try:
+        state_fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
-            os.mkdir(core.PLACES, dir_fd=state_fd)
-        except FileExistsError:
-            pass
-        try:
+            try:
+                os.mkdir(core.PLACES, dir_fd=state_fd)
+            except FileExistsError:
+                pass
             return os.open(core.PLACES, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=state_fd)
-        except OSError as error:
-            not_a_folder = error.errno in (errno.ELOOP, errno.ENOTDIR)
-            raise PlaceError(core.open_failure(str(state / core.PLACES), not_a_folder, error.strerror or str(error))) from error
-    finally:
-        os.close(state_fd)
+        finally:
+            os.close(state_fd)
+    except OSError as error:
+        raise PlaceError(core.open_failure(path, errno.errorcode.get(error.errno or 0), error.strerror or str(error))) from error
 
 
 def _kind_of(mode: int) -> str:
@@ -271,9 +272,10 @@ def _mount_id(fd: int) -> int | None:
 
 
 def _remove_entry(parent_fd: int, name: str, root: tuple[int, int | None]) -> None:
-    """Remove one entry relative to an open folder. Never follows a link; never enters another device."""
+    """Remove one entry relative to an open folder. Never follows a link; never enters another device or mount."""
     seen = os.lstat(name, dir_fd=parent_fd)
-    if _kind_of(seen.st_mode) != "folder":
+    kind = _kind_of(seen.st_mode)
+    if kind != "folder" and _ok(core.plan_entry(kind, seen.st_dev, root[0], None, root[1])) == "unlink":
         os.unlink(name, dir_fd=parent_fd)  # a link or file is removed as itself
         return
     pin = os.open(name, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)  # opens whatever its mode

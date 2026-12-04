@@ -120,8 +120,8 @@ class RemovalTests(unittest.TestCase):
             self.assertIsNone(core.parse_mount_id(text))
 
     def test_opening_places_says_the_real_cause(self):
-        self.assertEqual(core.open_failure("/s/places", True, "x").code, "not_a_folder")
-        refusal = core.open_failure("/s/places", False, "Permission denied")
+        self.assertEqual(core.open_failure("/s/places", "ELOOP", "x").code, "not_a_folder")
+        refusal = core.open_failure("/s/places", "EACCES", "Permission denied")
         self.assertEqual(refusal.code, "cannot_open_places")
         self.assertIn("Permission denied", refusal.message)
 

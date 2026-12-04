@@ -266,9 +266,9 @@ def plan_entry(
     return "descend"
 
 
-def open_failure(path: str, not_a_folder: bool, why: str) -> Refusal:
+def open_failure(path: str, errno_name: str | None, why: str) -> Refusal:
     """Why the places folder could not be opened: a link or a non-folder, or whatever the system said."""
-    if not_a_folder:
+    if errno_name in ("ELOOP", "ENOTDIR"):
         return _refuse(UNSAFE, "not_a_folder", f"{path} must be a real folder, not a link or a file")
     return _refuse(FAILED, "cannot_open_places", f"{path} could not be opened: {why}")
 

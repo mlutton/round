@@ -190,6 +190,17 @@ class ReadBackGuardTests(Base):
         self.assertEqual(git(clone, "for-each-ref", "refs/treadle/run"), "")  # the refused keep left no reference
 
 
+class OpenPlacesTests(Base):
+    def test_a_state_folder_that_cannot_be_written_says_why(self):
+        self.state.chmod(0o500)
+        self.addCleanup(self.state.chmod, 0o700)
+        if os.access(self.state, os.W_OK):
+            self.skipTest("permissions are not enforced for this user")
+        with self.assertRaises(place.PlaceError) as caught:
+            place.sweep(self.state, keep=())
+        self.assertEqual(caught.exception.refusal.code, "cannot_open_places")
+
+
 class RelativePathTests(Base):
     def test_a_relative_state_and_items_folder_work(self):
         here = os.getcwd()
