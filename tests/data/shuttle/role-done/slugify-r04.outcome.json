@@ -1,8 +1,8 @@
 {
   "header": {
-    "record_id": "12bc9375eab1475c87bc20c50ccefb0c",
+    "record_id": "c7be8167afeb45a58247b702d428691a",
     "record_type": "outcome",
-    "time": "2026-12-04T21:43:02.122+00:00",
+    "time": "2026-12-04T21:47:37.727+00:00",
     "request_id": "slugify-r04",
     "thread": "slugify",
     "round": 1,
@@ -32,7 +32,7 @@
       },
       "receipt_id": {
         "state": "value",
-        "value": "3966f2879929460b80f5195aabfd7806"
+        "value": "24d434f285774a77aec4facb50b8d4a2"
       },
       "everything_stopped": {
         "state": "value",
@@ -50,11 +50,11 @@
       },
       "started_at": {
         "state": "value",
-        "value": "2026-12-04T21:43:02.035+00:00"
+        "value": "2026-12-04T21:47:37.642+00:00"
       },
       "ended_at": {
         "state": "value",
-        "value": "2026-12-04T21:43:02.074+00:00"
+        "value": "2026-12-04T21:47:37.681+00:00"
       },
       "observed_runtime": {
         "state": "not built",
@@ -62,19 +62,19 @@
       },
       "duration_gates_seconds": {
         "state": "value",
-        "value": 2.7479836717247963e-06
+        "value": 3.022985765710473e-06
       },
       "duration_opening_freeze_seconds": {
         "state": "value",
-        "value": 0.0038295109989121556
+        "value": 0.004133883019676432
       },
       "duration_executor_seconds": {
         "state": "value",
-        "value": 0.03969844098901376
+        "value": 0.03836588401463814
       },
       "duration_closing_freeze_seconds": {
         "state": "value",
-        "value": 0.04133914498379454
+        "value": 0.040261220012325794
       },
       "duration_delivery_seconds": {
         "state": "not built",
@@ -82,7 +82,7 @@
       },
       "input_hash": {
         "state": "value",
-        "value": "a8d0c6e3376485da3bbb1e869a916fb15a78350c0013e08ce92a8fdbff2f54aa"
+        "value": "397e876d271ab20c6e1611d34229ee48d3c3508e39e52936bb624b0bfcae9c09"
       },
       "reference_hashes": {
         "state": "value",
@@ -94,11 +94,11 @@
       },
       "fingerprint_before": {
         "state": "value",
-        "value": "98497797a85424164cfed457b0a74cf0eeb2e816"
+        "value": "21c67d9aade92d6d08734187172a2a09a6ed087b"
       },
       "fingerprint_after": {
         "state": "value",
-        "value": "5e4895b22c819b8cd5e1b9af11881d3bc35fad82"
+        "value": "62d618aca1f0724c6d1a972c39d59235e8dd5147"
       },
       "changed_nothing": {
         "state": "value",
@@ -231,7 +231,7 @@
           "reason": null,
           "ended": "by_itself",
           "answer": "no_answer",
-          "seconds": 0.03969844098901376
+          "seconds": 0.03836588401463814
         }
       },
       "closing_part": {

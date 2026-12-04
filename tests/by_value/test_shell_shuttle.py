@@ -212,9 +212,9 @@ class Running(TempCase):
 
     def test_run_raises_a_refused_record(self):
         checkout = self.fake("copy-then-tamper", "role-done", "slugify-r04")
+        shape = json.loads((ROOT / "tests/data/shuttle-contract/samples/shapes/hand-off.json").read_text())["shape"]
+        call = a_call(self.root, "role", instruction="do", statement_path=self.root / "statement.json", statement_shape=shape)
         with self.assertRaises(core.RecordRefused) as caught:
-            shape = json.loads((ROOT / "tests/data/shuttle-contract/samples/shapes/hand-off.json").read_text())["shape"]
-            call = a_call(self.root, "role", instruction="do", statement_path=self.root / "statement.json", statement_shape=shape)
             shell.run(call, checkout, self.root / "documents")
         self.assertEqual(caught.exception.kind, core.HASH_MISMATCH)
 

@@ -1,8 +1,8 @@
 {
   "header": {
-    "record_id": "da7f34f0dd9d46f491007b81495ed9fe",
+    "record_id": "4b69999388c34661b3f6c64b63e902f0",
     "record_type": "outcome",
-    "time": "2026-12-04T21:43:01.887+00:00",
+    "time": "2026-12-04T21:47:37.502+00:00",
     "request_id": "plain-r01",
     "thread": "slugify",
     "round": 1,
@@ -32,7 +32,7 @@
       },
       "receipt_id": {
         "state": "value",
-        "value": "216f4394f46346f7922101792f54beb1"
+        "value": "550e2a95ed33426f997cb7efad9396c2"
       },
       "everything_stopped": {
         "state": "value",
@@ -50,11 +50,11 @@
       },
       "started_at": {
         "state": "value",
-        "value": "2026-12-04T21:43:01.823+00:00"
+        "value": "2026-12-04T21:47:37.423+00:00"
       },
       "ended_at": {
         "state": "value",
-        "value": "2026-12-04T21:43:01.846+00:00"
+        "value": "2026-12-04T21:47:37.461+00:00"
       },
       "observed_runtime": {
         "state": "not built",
@@ -62,19 +62,19 @@
       },
       "duration_gates_seconds": {
         "state": "value",
-        "value": 3.077002475038171e-06
+        "value": 3.8080033846199512e-06
       },
       "duration_opening_freeze_seconds": {
         "state": "value",
-        "value": 0.003939746995456517
+        "value": 0.004027977993246168
       },
       "duration_executor_seconds": {
         "state": "value",
-        "value": 0.02326484498917125
+        "value": 0.03871809097472578
       },
       "duration_closing_freeze_seconds": {
         "state": "value",
-        "value": 0.03600000398000702
+        "value": 0.03510360899963416
       },
       "duration_delivery_seconds": {
         "state": "not built",
@@ -82,7 +82,7 @@
       },
       "input_hash": {
         "state": "value",
-        "value": "c9893b5d77c08162429b796c4c528ca699e920c9a22965a31eee30a0d2417d42"
+        "value": "b12d249cb424285da139eeb956aabc44d759a5cba137835283b48ee27101fb7c"
       },
       "reference_hashes": {
         "state": "none",
@@ -90,11 +90,11 @@
       },
       "fingerprint_before": {
         "state": "value",
-        "value": "98497797a85424164cfed457b0a74cf0eeb2e816"
+        "value": "21c67d9aade92d6d08734187172a2a09a6ed087b"
       },
       "fingerprint_after": {
         "state": "value",
-        "value": "98497797a85424164cfed457b0a74cf0eeb2e816"
+        "value": "21c67d9aade92d6d08734187172a2a09a6ed087b"
       },
       "changed_nothing": {
         "state": "value",
@@ -227,7 +227,7 @@
           "reason": null,
           "ended": "failed",
           "answer": "no_answer",
-          "seconds": 0.02326484498917125
+          "seconds": 0.03871809097472578
         }
       },
       "closing_part": {

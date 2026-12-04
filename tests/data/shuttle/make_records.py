@@ -7,7 +7,8 @@ repository root, on a Linux machine where Shuttle's run form works:
 
 Each set is one call made by `treadle.shell.shuttle.run` through Shuttle's command driver, on a
 stand-in program written here into a temporary folder: no vendor tool and no model is started. The
-sets are replaced. A record is saved as Shuttle wrote it but for three substitutions: the records
+sets are replaced; a call that does not end as its set is meant to stops the script before that
+set is touched. A record is saved as Shuttle wrote it but for three substitutions: the records
 folder is `{records}`, the host name `example-host`, and the stand-in's missing program `{program}`.
 Kept files are copied byte for byte, so every hash in a record holds. Read the new files before
 committing them.
@@ -30,6 +31,14 @@ from treadle.shell import shuttle  # noqa: E402
 SHAPES = DATA.parent / "shuttle-contract/samples/shapes"
 REFERENCES = ("roles-builder-how-to-hand-back", "roles-builder-what-a-builder-does", "models-stand-in-wording")
 MISSING = "treadle-no-such-program"
+# How each set's call must end: Shuttle's ending, exit code and statement state.
+EXPECTED = {
+    "plain-exit-0": ("ended_by_itself", 0, None),
+    "plain-exit-3": ("ended_by_itself", 3, None),
+    "role-done": ("ended_by_itself", 0, "right_shape"),
+    "role-could-not-start": ("could_not_start", None, None),
+    "judge-done": ("ended_by_itself", 0, "right_shape"),
+}
 
 # The stand-in: it finds where the notice says to write, and writes the statement given to it.
 STAND_IN = '''import re, sys
@@ -113,6 +122,9 @@ def make(name: str, request_id: str, purpose: str, work: Path, checkout: Path) -
     )
     result = shuttle.run(call, checkout, folder / "documents")
     print(name, result.ending, result.reason, result.exit_code, result.statement_state)
+    seen = (result.ending, result.exit_code, result.statement_state)
+    if seen != EXPECTED[name]:
+        sys.exit(f"{name}: expected {EXPECTED[name]}, got {seen}: {result.reason_text}; the set is left as it was")
 
     target = DATA / name
     if target.exists():
@@ -127,7 +139,7 @@ def make(name: str, request_id: str, purpose: str, work: Path, checkout: Path) -
             if name == "role-could-not-start":
                 text = text.replace(MISSING, "{program}")
             (target / source.name).write_text(text, encoding="utf-8")
-        elif source.name.endswith(".kept") and any(source.name.endswith(f".{end}.kept") for end in ("statement", "standard-output", "standard-error")):
+        elif source.name.endswith((".statement.kept", ".standard-output.kept", ".standard-error.kept")):
             shutil.copyfile(source, target / source.name)
 
 
