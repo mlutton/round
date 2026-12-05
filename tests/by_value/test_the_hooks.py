@@ -201,6 +201,35 @@ class HookTests(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("submodule is not scanned", done.stdout)
 
+    def test_a_submodule_that_configuration_says_to_ignore_is_still_refused(self):
+        self.git("config", "diff.ignoreSubmodules", "all")
+        self.git("update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",sub")
+        done = self.run_pre_commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("submodule is not scanned", done.stdout)
+
+    def test_a_replace_ref_does_not_change_what_is_scanned(self):
+        self.write("clean.txt", "fine\n")
+        clean = self.git("hash-object", "-w", "clean.txt").stdout.strip()
+        self.write("a.txt", f"{MARKER}\n")
+        self.git("add", "a.txt")
+        self.git("replace", self.git("rev-parse", ":a.txt").stdout.strip(), clean)
+        done = self.run_pre_commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+
+    def test_an_unmerged_entry_is_refused_with_its_status_and_name(self):
+        self.write("a.txt", "fine\n")
+        blob = self.git("hash-object", "-w", "a.txt").stdout.strip()
+        stages = "".join(f"100644 {blob} {stage}\ta.txt\n" for stage in (1, 2, 3))
+        subprocess.run(
+            ["git", "update-index", "--index-info"], cwd=self.repo, env=dict(self.env),
+            input=stages, text=True, check=True,
+        )
+        done = self.run_pre_commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("'U'", done.stdout)
+        self.assertIn("a.txt", done.stdout)
+
     def test_a_binary_staged_file_is_refused_by_a_scan_that_refuses_it(self):
         self.scan.write_text("#!/bin/sh\ncat >/dev/null\nexit 3\n")
         self.write("a.txt", "fine\n")
