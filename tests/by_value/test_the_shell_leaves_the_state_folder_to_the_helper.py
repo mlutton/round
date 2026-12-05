@@ -9,16 +9,11 @@ What it lets through. A module may import the modules of `ALLOWED_IMPORTS` and T
 that list: a module has one only through an entry in `MODULE_EXCEPTIONS`, with a reason. `refused_imports` is that
 decision, a plain function on a module's name and what it imports.
 
-Inside a module with an exception, the calls themselves are judged: every call of a wrapped function or method must be on
-`ALLOWED_CALLS` (`WRAPPED`, `BANNED_MODULES` and `BANNED_METHODS` name them), and `Path` methods are judged by name
-on any receiver.
-
-Inside any other module, a path can still arrive as an argument or a return value, which no import shows. There the
-method names that are unmistakably a path's (`BANNED_METHODS` less `SHARED_METHOD_NAMES`: `read_text`, `unlink`,
-`mkdir`, `iterdir` and the rest) are counted too, and `Path` read off a Treadle module is refused. A name that other
-objects commonly have (`open`, `replace`, `copy`, `rename`, `exists` and the rest of `SHARED_METHOD_NAMES`) passes,
-so `Ledger.open(...)` and `text.replace(a, b)` are ordinary code; so does `handed_in.rename(x)`, which the check
-does not see. An object's own method that has a path's unmistakable name needs a listed call.
+The calls themselves are judged in every module, with an exception or not: every call of a wrapped function or
+method must be on `ALLOWED_CALLS` (`WRAPPED`, `BANNED_MODULES` and `BANNED_METHODS` name them), and `Path` methods
+are judged by name on any receiver, since a path can arrive as an argument or a return value, which no import shows.
+So ordinary code that shares a name (`Ledger.open(...)`, `text.replace(a, b)`, `d.copy()`) needs an entry too. In a
+module with no exception `Path` read off a Treadle module is refused as well.
 
 What it guards against. Plain and aliased use of the file-system calls in shell code (`os.open`, `import os as o`,
 `from pathlib import Path` then `Path(p).unlink()`, a module reached through another), written by accident or by
@@ -44,7 +39,7 @@ where nothing yet keeps it out, saying so. A new call, a call in another functio
 listed, and an entry that no longer matches a call, all fail. The list is the review: a reviewer reads each reason.
 The routes that remain unclaimed:
 
-- In a module with an exception a method is judged by its name, whatever its receiver, and on every chain, including one read off a name a Treadle
+- A method is judged by its name, whatever its receiver, and on every chain, including one read off a name a Treadle
   module imported (`state_folder.Path.unlink`): the names in `BANNED_METHODS` are the public `pathlib.Path` methods
   that reach the disk on the supported Pythons (`checks/python-versions`; including `move`, `copy`, `move_into`, `copy_into`, `walk`,
   `is_junction`, `owner`, `group`) and `replace`. A reference counts as a call (`rep = Path.replace`). `replace` has
@@ -87,6 +82,7 @@ import ast
 import builtins
 import sys
 import unittest
+import unittest.mock
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -215,12 +211,6 @@ BANNED_METHODS = frozenset(
         "copy", "copy_into", "move", "move_into", "replace", "listdir", "scandir", "makedirs", "rmtree",
     }
     | PATH_PRIVATE_DISK
-)  # fmt: skip
-
-# The names of BANNED_METHODS that objects other than paths commonly have: judged only in a module that has an
-# exception. Elsewhere they pass.
-SHARED_METHOD_NAMES = frozenset(
-    {"open", "replace", "copy", "rename", "exists", "stat", "walk", "owner", "group", "resolve", "move"}
 )  # fmt: skip
 
 # Attribute names that hand out a module from any object (`pathlib.os`, `x.parser`): refused on any receiver.
@@ -608,7 +598,7 @@ def _judge_name(node, aliases, parents, enclosing, found, problems, line) -> Non
         problems.append(f"{line} mentions {name}; a name that starts with __ is refused")
 
 
-def _judge_method_name(attr, node, enclosing, found, problems, line, own, excepted) -> None:
+def _judge_method_name(attr, node, enclosing, found, problems, line, own) -> None:
     """The rules for an attribute read on any receiver, or a keyword of a class pattern, which reads one.
 
     `own` is a read on `self` or `cls`: a class's own private state.
@@ -617,7 +607,7 @@ def _judge_method_name(attr, node, enclosing, found, problems, line, own, except
         problems.append(f"{line} uses .{attr}; an attribute that starts with __ is refused")
     elif attr in NAMEDTUPLE_API:
         pass
-    elif attr in BANNED_METHODS and (excepted or attr not in SHARED_METHOD_NAMES):  # any receiver, `self` included
+    elif attr in BANNED_METHODS:  # on any receiver, `self` and `cls` included
         found[(enclosing(node), "." + attr)] += 1
     elif attr.startswith("_") and not attr.startswith("__") and not own:
         found[(enclosing(node), "." + attr)] += 1  # a private attribute of another object: listed, with a reason
@@ -646,7 +636,7 @@ def _judge_attribute(node, aliases, parents, enclosing, found, problems, line, e
                 problems.append(f"{line} uses {resolved}, which is not on the allow-list of names of {base}")
             return
     own = isinstance(node.value, ast.Name) and node.value.id in OWN_NAMES  # bound only as a method's first parameter
-    _judge_method_name(attr, node, enclosing, found, problems, line, own, excepted)
+    _judge_method_name(attr, node, enclosing, found, problems, line, own)
 
 
 def shell_modules() -> list[Path]:
@@ -664,7 +654,10 @@ def judge_module(source: str, module: str) -> list[str]:
     for key in sorted(set(found) | set(allowed)):
         if found[key] != allowed[key]:
             function, call = key
-            problems.append(f"{module} {function}: {found[key]} call(s) of {call}, {allowed[key]} allowed")
+            problems.append(
+                f"{module} {function}: {found[key]} call(s) of {call}, {allowed[key]} allowed; each needs an entry "
+                "in ALLOWED_CALLS with its reason, also when the receiver is not a path"
+            )
     return problems
 
 
@@ -1105,24 +1098,31 @@ class AModuleWithNoException(unittest.TestCase):
 
     def test_a_plain_write_to_a_path_it_was_handed_is_refused(self):
         """Pins unchanged behaviour: these names were counted in every module before."""
-        for method in sorted(BANNED_METHODS - SHARED_METHOD_NAMES):
+        for method in sorted(BANNED_METHODS):
             with self.subTest(method):
                 self.assertTrue(self.problems(f"def f(p):\n    p.{method}()\n"), method)
 
     def test_ordinary_code_passes(self):
         for source in (
             "from dataclasses import dataclass\n\n@dataclass\nclass Step:\n    type: str\n    id: int\n    input: str\n",
-            "from treadle.shell.ledger import Ledger\n\ndef f(a, b):\n    return Ledger.open(a, b)\n",
-            "def f(text, moment, d):\n    return text.replace('a', 'b'), moment.replace(tzinfo=None), d.copy()\n",
-            "def f(record):\n    return record.exists(), record.rename('x'), record.resolve()\n",
             "import json\nimport subprocess\n\ndef f(x):\n    subprocess.run(['git'])\n    return json.dumps(x)\n",
         ):
             with self.subTest(source):
                 self.assertEqual(self.problems(source), [])
 
-    def test_the_shared_names_are_all_banned_names(self):
-        """A rule about the two tables, not about changed behaviour."""
-        self.assertLessEqual(SHARED_METHOD_NAMES, BANNED_METHODS)
+    def test_an_ordinary_call_with_a_shared_name_needs_an_entry_and_the_message_says_so(self):
+        """Pins unchanged behaviour: these were counted before."""
+        for source, call in (
+            ("from treadle.shell.ledger import Ledger\n\ndef f(a, b):\n    return Ledger.open(a, b)\n", ".open"),
+            ("def f(text):\n    return text.replace('a', 'b')\n", ".replace"),
+            ("def f(d):\n    return d.copy()\n", ".copy"),
+        ):
+            with self.subTest(call):
+                problems = self.problems(source)
+                self.assertTrue(any(f"call(s) of {call}" in p and "ALLOWED_CALLS" in p for p in problems), problems)
+                key = ("treadle.shell.fresh", "f", call)
+                with unittest.mock.patch.dict(ALLOWED_CALLS, {key: (1, "a planted reason: not a path")}):
+                    self.assertEqual(self.problems(source), [])
 
 
 class TheShellLeavesTheStateFolderToTheHelper(unittest.TestCase):
