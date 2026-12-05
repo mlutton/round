@@ -1,11 +1,14 @@
 """`python3 -m treadle validate`, run as a process on real files: the few tests of its effects."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from treadle.core import ledger as ledger_core
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "tests" / "data"
@@ -17,6 +20,7 @@ def run_cli(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, "-m", "treadle", *args],
         cwd=ROOT, capture_output=True, text=True, timeout=60,
+        env=ledger_core.git_environment(os.environ, os.devnull),
     )
 
 

@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from treadle.core import ledger as ledger_core
 from treadle.shell import state_folder as helper
 from treadle.shell.state_folder import Folder, StateFolderError
 
@@ -319,7 +320,8 @@ class MountTests(Base):
         self.assertIsNone(helper.mount_id(-1))
 
     def test_a_real_bind_mount_is_not_entered(self):
-        if not shutil.which("unshare") or subprocess.run(["unshare", "-r", "-m", "true"], capture_output=True).returncode != 0:
+        if not shutil.which("unshare") or subprocess.run(["unshare", "-r", "-m", "true"], capture_output=True,
+                                                      env=ledger_core.git_environment(os.environ, os.devnull)).returncode != 0:
             self.skipTest("no user and mount namespace here")
         script = (
             "import subprocess, sys\n"
@@ -335,7 +337,7 @@ class MountTests(Base):
         )
         done = subprocess.run(
             ["unshare", "-r", "-m", sys.executable, "-c", script, str(self.state), str(self.victim)],
-            cwd=ROOT, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)),
+            cwd=ROOT, capture_output=True, text=True, env={**ledger_core.git_environment(os.environ, os.devnull), "PYTHONPATH": str(ROOT)},
         )
         if done.returncode == 77:
             self.skipTest("mount is not allowed here")
@@ -406,7 +408,8 @@ class ReferenceMountTests(Base):
             self.assertEqual(self.refusal(self.open_state().descend, "clones", "repo").code, "other_mount")
 
     def test_a_real_bind_mount_at_places_is_not_opened_or_swept(self):
-        if not shutil.which("unshare") or subprocess.run(["unshare", "-r", "-m", "true"], capture_output=True).returncode != 0:
+        if not shutil.which("unshare") or subprocess.run(["unshare", "-r", "-m", "true"], capture_output=True,
+                                                      env=ledger_core.git_environment(os.environ, os.devnull)).returncode != 0:
             self.skipTest("no user and mount namespace here")
         (self.victim / "p1").mkdir()
         (self.state / "places").mkdir()
@@ -421,7 +424,7 @@ class ReferenceMountTests(Base):
         )
         done = subprocess.run(
             ["unshare", "-r", "-m", sys.executable, "-c", script, str(self.state), str(self.victim)],
-            cwd=ROOT, capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(ROOT)),
+            cwd=ROOT, capture_output=True, text=True, env={**ledger_core.git_environment(os.environ, os.devnull), "PYTHONPATH": str(ROOT)},
         )
         if done.returncode == 77:
             self.skipTest("mount is not allowed here")

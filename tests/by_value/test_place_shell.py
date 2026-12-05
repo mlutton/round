@@ -136,7 +136,8 @@ class NextPlaceTests(Base):
         self.assertEqual(git(again, "for-each-ref"), "")
         self.assertEqual(git(again, "rev-list", "--all").split(), [mine, base])
         self.assertEqual(git(again, "rev-list", "HEAD").split(), [mine, base])
-        probe = subprocess.run(["git", "-C", str(again), "cat-file", "-e", theirs], capture_output=True)
+        probe = subprocess.run(["git", "-C", str(again), "cat-file", "-e", theirs], capture_output=True,
+                               env=ledger_core.git_environment(os.environ, os.devnull))
         self.assertNotEqual(probe.returncode, 0)
 
     def test_the_guard_fires_when_the_record_names_a_commit_the_place_lacks(self):
@@ -370,7 +371,8 @@ class CommandTests(Base):
         results = [
             subprocess.run(
                 [sys.executable, "-m", "treadle", "place", str(item), str(self.root / name)],
-                cwd=ROOT, env=dict(os.environ, GIT_DIR=str(self.root / "unrelated.git"), GIT_AUTHOR_NAME="caller"),
+                cwd=ROOT, env={**ledger_core.git_environment(os.environ, os.devnull),
+                               "GIT_DIR": str(self.root / "unrelated.git"), "GIT_AUTHOR_NAME": "caller"},
                 check=True, capture_output=True, text=True,
             ).stdout.strip()
             for name in ("one", "two")
@@ -467,7 +469,8 @@ class RemovalSafetyTests(Base):
     def test_a_real_bind_mount_is_not_entered(self):
         import shutil as _shutil
 
-        if not _shutil.which("unshare") or subprocess.run(["unshare", "-r", "-m", "true"], capture_output=True).returncode != 0:
+        if not _shutil.which("unshare") or subprocess.run(["unshare", "-r", "-m", "true"], capture_output=True,
+                                                       env=ledger_core.git_environment(os.environ, os.devnull)).returncode != 0:
             self.skipTest("no user and mount namespace here")
         victim = self.root / "victim"
         victim.mkdir()
@@ -485,7 +488,7 @@ class RemovalSafetyTests(Base):
         )
         done = subprocess.run(
             ["unshare", "-r", "-m", sys.executable, "-c", script, str(self.state), str(victim)],
-            cwd=ROOT, capture_output=True, text=True,
+            cwd=ROOT, capture_output=True, text=True, env=ledger_core.git_environment(os.environ, os.devnull),
         )
         if done.returncode == 77:
             self.skipTest("mount is not allowed here")
