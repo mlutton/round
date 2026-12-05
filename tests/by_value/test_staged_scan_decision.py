@@ -70,6 +70,14 @@ class WhatToDo(unittest.TestCase):
         self.assertEqual(staged_scan.what_to_do(entry("D", "000000", BLOB))[0], NO)
 
 
+class WhyNotABlob(unittest.TestCase):
+    def test_only_a_blob_passes_and_any_other_type_is_named(self):
+        self.assertEqual(staged_scan.why_not_a_blob("blob"), "")
+        for kind in ("tag", "commit", "tree", ""):
+            with self.subTest(kind=kind):
+                self.assertIn(f"is a {kind}, not a blob", staged_scan.why_not_a_blob(kind))
+
+
 def line(status, new_mode="100644"):
     return f":100644 {new_mode} {BLOB} {BLOB} {status}".encode()
 

@@ -8,6 +8,8 @@ Every staged entry is listed (no status filter) and `what_to_do` names what happ
   scan         added, copied, modified, renamed or type-changed, with the mode of a file, an
                executable file or a symlink
   refuse       a submodule, and any status, mode or blob id there is no branch for
+An entry to be scanned is still refused when the staged object is not a blob (`why_not_a_blob`).
+Every git call runs with replace refs off, so each reads the objects the commit will hold.
 
 The staged list is read NUL-delimited from `git diff --cached --raw -z`, so any file name is
 handled as it is. Each file is read by its staged blob id, never by name (git would read a name
@@ -15,9 +17,11 @@ such as `0:x` as stage 0 of `x`); the name goes only into messages. A staged fil
 cannot be read, and a listing that cannot be understood, are refusals, never a clean commit.
 Exit 0 when nothing is refused and every scanned file passes, 1 otherwise. Standard library only.
 
-`what_to_do` and `staged_entries` are plain functions on values; `main` runs git and the scan.
+`what_to_do`, `why_not_a_blob` and `staged_entries` are plain functions on values; `main` runs git
+and the scan.
 """
 
+import os
 import subprocess
 import sys
 from typing import NamedTuple
@@ -63,6 +67,15 @@ def what_to_do(entry):
     return SCAN, ""
 
 
+def why_not_a_blob(object_type):
+    """The refusal for a staged object of this git type; empty for a blob.
+
+    Read as a blob, a tag id gives the content it points at, while the commit holds the tag."""
+    if object_type == "blob":
+        return ""
+    return f"the staged object is a {object_type}, not a blob, so it is refused (unstage it)"
+
+
 def staged_entries(raw_output):
     """The entries of `git diff --raw -z` output. ValueError for output not wholly understood."""
     if not raw_output:
@@ -94,11 +107,13 @@ def main(argv):
         refuse("staged_scan.py needs the scan program as its one argument")
         return 1
     scan = argv[1]
+    # With a replace ref honoured, git would list and read other objects than the commit holds.
+    git_env = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1")
     # The two options after --no-abbrev stop git configuration from leaving entries out.
     listing = subprocess.run(
         ["git", "diff", "--cached", "--raw", "-z", "--no-abbrev",
          "--ignore-submodules=none", "--no-relative"],
-        stdout=subprocess.PIPE,
+        stdout=subprocess.PIPE, env=git_env,
     )
     if listing.returncode != 0:
         refuse("cannot list the staged files")
@@ -107,7 +122,7 @@ def main(argv):
         entries = staged_entries(listing.stdout)
     except ValueError as error:
         refuse(f"nothing was scanned: cannot understand the list of staged files: {error} "
-               "(teach staged_entries in .githooks/staged_scan.py this form)")
+               "(tell the owner; the hook needs a change)")
         return 1
     bad = False
     for entry in entries:
@@ -119,12 +134,21 @@ def main(argv):
             refuse(f"{why}: {shown}")
             bad = True
             continue
-        # A replace ref would hand the scan other content than the commit holds.
-        blob = subprocess.run(
-            ["git", "--no-replace-objects", "cat-file", "blob", entry.new_id],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        kind = subprocess.run(
+            ["git", "cat-file", "-t", entry.new_id],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=git_env,
         )
-        if blob.returncode != 0:
+        if kind.returncode == 0:
+            why = why_not_a_blob(kind.stdout.decode("ascii", "replace").strip())
+            if why:
+                refuse(f"{why}: {shown}")
+                bad = True
+                continue
+        blob = subprocess.run(
+            ["git", "cat-file", "blob", entry.new_id],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=git_env,
+        )
+        if kind.returncode != 0 or blob.returncode != 0:
             refuse(f"cannot read the staged content of: {shown}")
             bad = True
             continue
