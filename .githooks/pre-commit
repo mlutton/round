@@ -4,7 +4,8 @@
 # content of every staged entry (read from the index, not the working folder). That is done by
 # staged_scan.py beside this file: a deletion is let through, having no new content; an added,
 # copied, modified, renamed or type-changed file or symlink is scanned; a staged submodule, a
-# file it cannot read and any status or mode it has no rule for are refused. The scan refuses
+# file it cannot read and any status, mode or blob
+# id it has no rule for are refused. The scan refuses
 # binary or non-UTF-8 content, so such a staged file is refused. pre-merge-commit runs this same
 # file, so a merge commit gets both checks.
 # The scan is the program named by the git config key treadle.privateScan, set per clone; with

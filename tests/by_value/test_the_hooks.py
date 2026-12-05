@@ -208,6 +208,17 @@ class HookTests(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0, done.stdout)
         self.assertIn("submodule is not scanned", done.stdout)
 
+    def test_configuration_for_relative_paths_leaves_no_entry_out(self):
+        (self.repo / "sub").mkdir()
+        self.write("a.txt", f"{MARKER}\n")
+        self.git("add", "a.txt")
+        self.git("config", "diff.relative", "true")
+        done = subprocess.run(
+            [str(HOOKS / "pre-commit")], cwd=self.repo / "sub", env=dict(self.env), text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+
     def test_a_replace_ref_does_not_change_what_is_scanned(self):
         self.write("clean.txt", "fine\n")
         clean = self.git("hash-object", "-w", "clean.txt").stdout.strip()

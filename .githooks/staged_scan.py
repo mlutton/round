@@ -47,7 +47,8 @@ def what_to_do(entry):
     no_new_id = not entry.new_id.strip("0")
     unknown = (
         REFUSE,
-        f"no rule for status {entry.status!r} with new mode {entry.new_mode}, so it is refused",
+        f"no rule for status {entry.status!r} with new mode {entry.new_mode}, so it is refused "
+        "(resolve a conflict and git add the file, or unstage it)",
     )
     if score and not score.isdigit():
         return unknown
@@ -56,7 +57,7 @@ def what_to_do(entry):
     if letter not in SCANNED_STATUSES:
         return unknown
     if entry.new_mode == SUBMODULE_MODE:
-        return REFUSE, f"a staged submodule is not scanned, so it is refused (status {entry.status!r})"
+        return REFUSE, f"a staged submodule is not scanned, so it is refused (status {entry.status!r}; unstage it)"
     if entry.new_mode not in SCANNED_MODES or no_new_id:
         return unknown
     return SCAN, ""
@@ -105,7 +106,8 @@ def main(argv):
     try:
         entries = staged_entries(listing.stdout)
     except ValueError as error:
-        refuse(f"cannot understand the list of staged files: {error}")
+        refuse(f"nothing was scanned: cannot understand the list of staged files: {error} "
+               "(teach staged_entries in .githooks/staged_scan.py this form)")
         return 1
     bad = False
     for entry in entries:
