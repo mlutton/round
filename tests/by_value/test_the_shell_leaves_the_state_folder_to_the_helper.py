@@ -1,29 +1,42 @@
-"""No shell module but the state-folder helper calls a file-system function the helper wraps, unless it is listed.
+"""A shell module imports only from a named list, so that work on the state folder goes through the helper.
 
 The helper is `treadle/shell/state_folder.py`. Everything Treadle does under its state folder (open, make, list,
 lock, remove) goes through it: no link followed, work relative to an open folder descriptor, removal by descriptor
-with a device and mount check. This test reads, with `ast`, every other module under `treadle/shell/` and fails
-when one uses a file-system function the helper wraps (`os.open`, `os.mkdir`, `os.listdir`, `os.path.realpath`,
-`shutil.rmtree`, `tempfile.mkdtemp`, `fcntl.flock`, the built-in `open`, a `Path` method such as `.mkdir` or
-`.read_text`, and the rest of `WRAPPED`, `BANNED_MODULES` and `BANNED_METHODS`).
+with a device and mount check. This test reads, with `ast`, every other module under `treadle/shell/`.
+
+What it lets through. A module may import the modules of `ALLOWED_IMPORTS` and Treadle's own, and nothing else.
+`os`, `os.path`, `pathlib`, `shutil`, `tempfile`, `fcntl` (`GUARDED_IMPORTS`) and the built-in `open` are not on
+that list: a module has one only through an entry in `MODULE_EXCEPTIONS`, with a reason. `refused_imports` is that
+decision, a plain function on a module's name and what it imports.
+
+Inside a listed module, the calls themselves are judged: every call of a wrapped function or method must be on
+`ALLOWED_CALLS` (`WRAPPED`, `BANNED_MODULES` and `BANNED_METHODS` name them), and `Path` methods are judged by name
+on any receiver.
+
+Inside any other module, a path can still arrive as an argument or a return value, which no import shows. There the
+method names that are unmistakably a path's (`BANNED_METHODS` less `SHARED_METHOD_NAMES`: `read_text`, `unlink`,
+`mkdir`, `iterdir` and the rest) are counted too, and `Path` read off a Treadle module is refused. A name that other
+objects commonly have (`open`, `replace`, `copy`, `rename`, `exists` and the rest of `SHARED_METHOD_NAMES`) passes,
+so `Ledger.open(...)` and `text.replace(a, b)` are ordinary code; so does `handed_in.rename(x)`, which the check
+does not see. An object's own method that has a path's unmistakable name needs a listed call.
 
 What it guards against. Plain and aliased use of the file-system calls in shell code (`os.open`, `import os as o`,
-`from pathlib import Path` then `Path(p).unlink()`, a module reached through another), so that work on the state
-folder goes through the helper and cannot be written by hand in another shell module by accident or by habit. It is a
-guard for the people and agents who write the code, not a sandbox: it is not the boundary against a hostile path. That
-boundary is the helper's own refusals at run time (no link followed, work relative to an open descriptor, a name that
-is one plain entry name, the device and mount check, removal by descriptor); they hold whatever the source looks like,
-and they are tested on real disk in `test_state_folder_shell.py`.
+`from pathlib import Path` then `Path(p).unlink()`, a module reached through another), written by accident or by
+habit. It is a guard for the people and agents who write the code, not a sandbox: it is not the boundary against a
+hostile path. That boundary is the helper's own refusals at run time (no link followed, work relative to an open
+descriptor, a name that is one plain entry name, the device and mount check, removal by descriptor); they hold
+whatever the source looks like, and they are tested on real disk in `test_state_folder_shell.py`.
 
 How it is built, as the core check is. For each standard-library module a shell module may import, the names of it
 that may be used are an exact list (`ALLOWED_NAMES`); anything else fails, so a chain through a module to another
 module (`os.path.os.remove`, `pathlib.os.remove`, `subprocess.os.link`, `os.sys.modules`), a function nobody listed
 (`os.lockf`, `os.setxattr`, `os.system`) and `from pathlib import os` all fail. A name of a module that is a wrapped
-call is not refused but counted, and must be on `ALLOWED_CALLS`. Imports are an allow-list too (`ALLOWED_IMPORTS`).
+call is not refused but counted, and must be on `ALLOWED_CALLS`.
 A name that starts with `_` is refused when read off a Treadle module, so a shell module cannot reach the helper's
 internals.
 
-What it does not claim. Whether a path is under the state folder cannot be decided by reading source: the path is a
+What it does not claim. An exception lets a whole module in: a new call there is caught by `ALLOWED_CALLS`, not by
+the import. Whether a path is under the state folder cannot be decided by reading source: the path is a
 value, known only when the code runs. So the check cannot say "this call is on a state-folder path". It does this
 instead: every call of a wrapped function outside the helper must be on `ALLOWED_CALLS`, by module, enclosing
 function and call, with the number of such calls and a reason saying why its path is not under the state folder, or,
@@ -31,9 +44,9 @@ where nothing yet keeps it out, saying so. A new call, a call in another functio
 listed, and an entry that no longer matches a call, all fail. The list is the review: a reviewer reads each reason.
 The routes that remain unclaimed:
 
-- A method is judged by its name, whatever its receiver, and on every chain, including one read off a name a Treadle
+- In a listed module a method is judged by its name, whatever its receiver, and on every chain, including one read off a name a Treadle
   module imported (`state_folder.Path.unlink`): the names in `BANNED_METHODS` are the public `pathlib.Path` methods
-  that reach the disk on Python 3.11 through 3.14 (including `move`, `copy`, `move_into`, `copy_into`, `walk`,
+  that reach the disk on the supported Pythons (`checks/python-versions`; including `move`, `copy`, `move_into`, `copy_into`, `walk`,
   `is_junction`, `owner`, `group`) and `replace`. A reference counts as a call (`rep = Path.replace`). `replace` has
   no shape rule: a `str.replace` call is listed in `ALLOWED_CALLS` like any other. A method of another class that
   shares a name is flagged too (rename it, or list it with a reason). A public `Path` method a later Python adds is
@@ -42,7 +55,7 @@ The routes that remain unclaimed:
   rest) are in `BANNED_METHODS` and counted on every receiver, `self` and `cls` included, so a class that inherits
   one, or a method called through its class with a `Path`, gains nothing. A test compares the two lists with every
   private name in `dir(pathlib.Path)` and `dir(pathlib.PurePath)` on the running Python, and fails on a name nobody
-  judged; the fixed lists cover 3.11 through 3.14 (each name judged against that version's standard-library source, and the test run on each of the four).
+  judged; the fixed lists cover each supported version (each name judged against that version's standard-library source).
 - Any other private attribute (`_name`) on a receiver other than `self` or `cls` is listed like a call, except the
   `typing.NamedTuple` API (`NAMEDTUPLE_API`, none of which `Path` has; a test holds that). `self` and `cls` are
   trusted only for a class's own private state that is not a banned name, and only as the first parameter of a
@@ -75,31 +88,57 @@ import builtins
 import sys
 import unittest
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SHELL = ROOT / "treadle" / "shell"
 HELPER = SHELL / "state_folder.py"
 
-# The standard library modules a shell module may import, each with the reason. A module not here is refused.
+# The standard library modules any shell module may import, each with the reason. A module not here, and not
+# excepted for the module in MODULE_EXCEPTIONS, is refused.
 ALLOWED_IMPORTS = {
     "collections.abc": "annotations",
     "contextlib": "context managers",
     "dataclasses": "plain records",
     "datetime": "the clock, for the time of a ledger line",
     "errno": "error numbers",
-    "fcntl": "the lock; every name of it is judged as a call",
     "json": "documents as text",
-    "os": "the environment, process ids and signals; every file-system name is judged as a call",
-    "os.path": "paths as text; every file-system name is judged as a call",
-    "pathlib": "paths as values; every method that reaches the disk is judged as a call",
-    "shutil": "removing a tree; every name is judged as a call",
     "signal": "stopping Shuttle",
     "stat": "mode tests on a value",
     "subprocess": "running git and Shuttle",
     "sys": "the interpreter's name and arguments",
-    "tempfile": "scratch folders; every name is judged as a call",
     "typing": "annotations",
+}
+
+# The modules that reach the file system: a shell module imports one only through its entry in MODULE_EXCEPTIONS.
+# `os.path` comes with `os`. The built-in `open` is excepted the same way.
+GUARDED_IMPORTS = frozenset({"fcntl", "os", "os.path", "pathlib", "shutil", "tempfile"})
+
+# The shell modules that have one of them: module -> {what (a GUARDED_IMPORTS root, or `open`): why}.
+MODULE_EXCEPTIONS = {
+    "treadle.shell.commands": {"pathlib": "resolves the support path an item names, beside the item file"},
+    "treadle.shell.inflight": {
+        "os": "this process's id and environment for the in-flight record",
+        "pathlib": "the state folder and ledger paths it hands to the helper and the ledger",
+    },
+    "treadle.shell.ledger": {
+        "fcntl": "the lock on the ledger repository's folder",
+        "open": "writes a pick's files in the ledger repository",
+        "os": "the ledger's own marker, lock and restore work, and git's environment",
+        "pathlib": "paths in the ledger repository",
+    },
+    "treadle.shell.place": {
+        "os": "git's environment and the `place` command's paths",
+        "pathlib": "clone, place and fixture paths",
+        "shutil": "removes the destination the `place` command made, after a failure",
+        "tempfile": "the `place` command's scratch folder",
+    },
+    "treadle.shell.schema": {"pathlib": "reads the shape files in Treadle's own package"},
+    "treadle.shell.shuttle": {
+        "os": "reads the files Shuttle kept, and stops Shuttle's process group",
+        "pathlib": "the documents, records and kept files a call names",
+    },
 }
 
 # For each allowed module, the names of it a shell module may use (exact: anything else fails). A name that is a
@@ -144,7 +183,7 @@ WRAPPED = frozenset(
     )}
 )  # fmt: skip
 
-# The private methods of `pathlib.Path` (and what it inherits) that reach the disk, on Python 3.11 through 3.14: banned
+# The private methods of `pathlib.Path` (and what it inherits) that reach the disk, on each supported Python: banned
 # on every receiver, `self` and `cls` included, so a class that inherits one or is handed a `Path` gains nothing. The
 # rest of its private names compute on the path's text only; each is listed here so that a test can show the two
 # lists cover everything `dir(Path)` and `dir(PurePath)` give on the running Python.
@@ -165,7 +204,7 @@ PATH_PRIVATE_TEXT = frozenset(
 NAMEDTUPLE_API = frozenset({"_replace", "_asdict", "_fields", "_make", "_field_defaults"})
 
 # Methods judged by their name alone (the receiver cannot be known): every Path method that reaches the disk,
-# Python 3.11 through 3.14, and the names of the os functions that a Path-like object may share.
+# each supported Python, and the names of the os functions that a Path-like object may share.
 BANNED_METHODS = frozenset(
     {
         "mkdir", "rmdir", "unlink", "read_text", "write_text", "read_bytes", "write_bytes", "open", "iterdir",
@@ -175,6 +214,12 @@ BANNED_METHODS = frozenset(
         "copy", "copy_into", "move", "move_into", "replace", "listdir", "scandir", "makedirs", "rmtree",
     }
     | PATH_PRIVATE_DISK
+)  # fmt: skip
+
+# The names of BANNED_METHODS that objects other than paths commonly have: judged only in a module that has an
+# exception. Elsewhere they pass.
+SHARED_METHOD_NAMES = frozenset(
+    {"open", "replace", "copy", "rename", "exists", "stat", "walk", "owner", "group", "resolve", "move"}
 )  # fmt: skip
 
 # Attribute names that hand out a module from any object (`pathlib.os`, `x.parser`): refused on any receiver.
@@ -257,7 +302,7 @@ CHECKED_PACKAGE = "treadle.shell"
 HELPER_MODULE = "treadle.shell.state_folder"
 STDLIB = frozenset(sys.stdlib_module_names)
 BUILTIN_NAMES = frozenset(dir(builtins)) | {"license", "credits", "copyright", "help", "exit", "quit"}
-MODULES_AS_NAMES = frozenset(ALLOWED_IMPORTS)
+MODULES_AS_NAMES = frozenset(ALLOWED_IMPORTS) | GUARDED_IMPORTS
 
 
 def dotted_of(path: Path) -> str:
@@ -282,13 +327,28 @@ def _treadle_private(parts: list[str]) -> bool:
     return any(part.startswith("_") and part not in DUNDERS_ALLOWED for part in parts)
 
 
+def refused_imports(module: str, imports: Iterable[str]) -> list[str]:
+    """Which of `imports` (module names, or `open` for the built-in) the shell module `module` may not have."""
+    excepted = MODULE_EXCEPTIONS.get(module, {})
+    refused = []
+    for name in imports:
+        if name == "treadle" or name.startswith("treadle.") or name in ALLOWED_IMPORTS:
+            continue
+        if name == "open" and "open" in excepted:
+            continue
+        if name in GUARDED_IMPORTS and name.split(".")[0] in excepted:
+            continue
+        refused.append(name)
+    return refused
+
+
 def _aliases(tree: ast.Module, module: str, problems: list[str]) -> dict[str, str]:
     """The name each import binds, at any depth, to the dotted name it stands for; imports are judged here."""
     aliases: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                _judge_module_name(alias.name, node.lineno, problems)
+                _judge_module_name(alias.name, module, node.lineno, problems)
                 if alias.asname:
                     aliases[alias.asname] = alias.name
                 else:
@@ -298,7 +358,7 @@ def _aliases(tree: ast.Module, module: str, problems: list[str]) -> dict[str, st
             if node.level:
                 here = module.split(".")
                 base = ".".join(here[: len(here) - node.level] + ([node.module] if node.module else []))
-            _judge_module_name(base, node.lineno, problems)
+            _judge_module_name(base, module, node.lineno, problems)
             for alias in node.names:
                 full = f"{base}.{alias.name}"
                 line = f"line {node.lineno}:"
@@ -310,7 +370,7 @@ def _aliases(tree: ast.Module, module: str, problems: list[str]) -> dict[str, st
                         problems.append(f"{line} imports {full}; a name that starts with _ is private to its module")
                     if alias.name in STDLIB or alias.name == "Path":
                         problems.append(f"{line} imports {alias.name} from {base}, which is a module that {base} imported itself")
-                elif base in ALLOWED_IMPORTS:
+                elif base in MODULES_AS_NAMES:
                     if _is_wrapped(base, alias.name):
                         problems.append(f"{line} imports {full} by name; use it as {base}.{alias.name} so the check sees each call")
                     elif not _is_allowed_name(base, alias.name):
@@ -319,11 +379,12 @@ def _aliases(tree: ast.Module, module: str, problems: list[str]) -> dict[str, st
     return aliases
 
 
-def _judge_module_name(name: str, line: int, problems: list[str]) -> None:
-    if name == "treadle" or name.startswith("treadle."):
-        return
-    if name not in ALLOWED_IMPORTS:
-        problems.append(f"line {line}: imports {name}, which is not on the allow-list")
+def _judge_module_name(name: str, module: str, line: int, problems: list[str]) -> None:
+    if refused_imports(module, [name]):
+        problems.append(
+            f"line {line}: imports {name}, which is not on the allow-list of {module}; use the state-folder helper, "
+            "or add an entry to MODULE_EXCEPTIONS with its reason"
+        )
 
 
 def _resolve(node: ast.expr, aliases: dict[str, str]) -> str | None:
@@ -342,6 +403,7 @@ def check_source(source: str, module: str) -> tuple[list[str], Counter]:
     tree = ast.parse(source)
     problems: list[str] = []
     found: Counter = Counter()
+    listed = module in MODULE_EXCEPTIONS
     aliases = _aliases(tree, module, problems)
     _judge_structure(tree, aliases, problems)
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
@@ -357,9 +419,12 @@ def check_source(source: str, module: str) -> tuple[list[str], Counter]:
     for node in ast.walk(tree):
         line = f"line {getattr(node, 'lineno', 0)}:"
         if isinstance(node, ast.Name):
-            _judge_name(node, aliases, parents, enclosing, found, problems, line)
+            if node.id == "open" and node.id not in aliases and refused_imports(module, ["open"]):
+                problems.append(f"{line} uses the built-in open, which {module} has no exception for")
+            else:
+                _judge_name(node, aliases, parents, enclosing, found, problems, line)
         elif isinstance(node, ast.Attribute):
-            _judge_attribute(node, aliases, parents, enclosing, found, problems, line)
+            _judge_attribute(node, aliases, parents, enclosing, found, problems, line, listed)
         elif isinstance(node, ast.MatchClass) and node.kwd_attrs:
             problems.append(f"{line} a class pattern with keywords ({', '.join(node.kwd_attrs)}) reads each as an attribute; match by position or test the value")
         elif isinstance(node, ast.arg) and node.arg in BANNED_DYNAMIC_BUILTINS | BANNED_CALL_BUILTINS:
@@ -542,7 +607,7 @@ def _judge_name(node, aliases, parents, enclosing, found, problems, line) -> Non
         problems.append(f"{line} mentions {name}; a name that starts with __ is refused")
 
 
-def _judge_method_name(attr, node, enclosing, found, problems, line, own=False) -> None:
+def _judge_method_name(attr, node, enclosing, found, problems, line, own, listed) -> None:
     """The rules for an attribute read on any receiver, or a keyword of a class pattern, which reads one.
 
     `own` is a read on `self` or `cls`: a class's own private state.
@@ -551,7 +616,7 @@ def _judge_method_name(attr, node, enclosing, found, problems, line, own=False) 
         problems.append(f"{line} uses .{attr}; an attribute that starts with __ is refused")
     elif attr in NAMEDTUPLE_API:
         pass
-    elif attr in BANNED_METHODS:  # on any receiver, `self` and `cls` included
+    elif attr in BANNED_METHODS and (listed or attr not in SHARED_METHOD_NAMES):  # any receiver, `self` included
         found[(enclosing(node), "." + attr)] += 1
     elif attr.startswith("_") and not attr.startswith("__") and not own:
         found[(enclosing(node), "." + attr)] += 1  # a private attribute of another object: listed, with a reason
@@ -559,7 +624,7 @@ def _judge_method_name(attr, node, enclosing, found, problems, line, own=False) 
         problems.append(f"{line} uses .{attr}, which hands out a module")
 
 
-def _judge_attribute(node, aliases, parents, enclosing, found, problems, line) -> None:
+def _judge_attribute(node, aliases, parents, enclosing, found, problems, line, listed) -> None:
     attr = node.attr
     base = _resolve(node.value, aliases)
     resolved = None if base is None else f"{base}.{attr}"
@@ -568,6 +633,8 @@ def _judge_attribute(node, aliases, parents, enclosing, found, problems, line) -
         if segments[0] == "treadle":
             if any(segment in STDLIB for segment in segments[1:]):
                 problems.append(f"{line} reaches {resolved}, a standard library module a Treadle module imported itself")
+            if not listed and attr == "Path":
+                problems.append(f"{line} reaches {resolved}; {CHECKED_PACKAGE} modules get Path only by an exception for pathlib")
             if _treadle_private(segments):
                 problems.append(f"{line} reaches {resolved}; a name that starts with _ is private to its module")
             # no return: a method read off a name a Treadle module imported (`state_folder.Path.unlink`) is judged too
@@ -578,7 +645,7 @@ def _judge_attribute(node, aliases, parents, enclosing, found, problems, line) -
                 problems.append(f"{line} uses {resolved}, which is not on the allow-list of names of {base}")
             return
     own = isinstance(node.value, ast.Name) and node.value.id in OWN_NAMES  # bound only as a method's first parameter
-    _judge_method_name(attr, node, enclosing, found, problems, line, own)
+    _judge_method_name(attr, node, enclosing, found, problems, line, own, listed)
 
 
 def shell_modules() -> list[Path]:
@@ -600,7 +667,19 @@ def judge_module(source: str, module: str) -> list[str]:
     return problems
 
 
+EVERY_EXCEPTION = {name: "a planted reason" for name in ("fcntl", "open", "os", "pathlib", "shutil", "tempfile")}
+
+
+def except_everything_for_the_planted_module(case: unittest.TestCase) -> None:
+    """These tests are about the calls judged inside a listed module."""
+    MODULE_EXCEPTIONS["treadle.shell.planted"] = EVERY_EXCEPTION
+    case.addCleanup(MODULE_EXCEPTIONS.pop, "treadle.shell.planted", None)
+
+
 class TheCheckFails(unittest.TestCase):
+    def setUp(self):
+        except_everything_for_the_planted_module(self)
+
     def problems(self, source: str, module: str = "treadle.shell.planted") -> list[str]:
         return judge_module(source, module)
 
@@ -701,6 +780,9 @@ class TheCheckFails(unittest.TestCase):
 
 class TheRoutesAroundTheListsAreClosed(unittest.TestCase):
     """One planted module for each route found by review; each must fail for the reason named."""
+
+    def setUp(self):
+        except_everything_for_the_planted_module(self)
 
     def problems(self, source: str) -> list[str]:
         return judge_module(source, "treadle.shell.planted")
@@ -964,6 +1046,82 @@ class TheRoutesAroundTheListsAreClosed(unittest.TestCase):
         self.assertFailsWith("import signal\n\ndef f(p):\n    signal.pthread_kill(p, 1)\n", "signal.pthread_kill")
 
 
+class WhatAModuleMayImport(unittest.TestCase):
+    def test_the_answer_for_each_module_and_import(self):
+        for module, imports, refused in (
+            ("treadle.shell.fresh", ["json", "subprocess", "treadle.core.ledger", "treadle"], []),
+            ("treadle.shell.fresh", ["os", "os.path", "pathlib", "shutil", "tempfile", "fcntl", "open"],
+             ["os", "os.path", "pathlib", "shutil", "tempfile", "fcntl", "open"]),
+            ("treadle.shell.fresh", ["io", "posix", "builtins", "treadlex"], ["io", "posix", "builtins", "treadlex"]),
+            ("treadle.shell.schema", ["pathlib", "json", "os"], ["os"]),
+            ("treadle.shell.shuttle", ["os", "os.path", "pathlib", "open", "shutil"], ["open", "shutil"]),
+            ("treadle.shell.ledger", ["fcntl", "open", "os", "pathlib", "tempfile"], ["tempfile"]),
+        ):
+            with self.subTest((module, imports)):
+                self.assertEqual(refused_imports(module, imports), refused)
+
+
+class AModuleWithNoException(unittest.TestCase):
+    def problems(self, source: str) -> list[str]:
+        return judge_module(source, "treadle.shell.fresh")
+
+    def test_each_route_the_reviews_found_is_refused(self):
+        helper = "from treadle.shell import state_folder\n\n"
+        for source in (
+            "import os\n\ndef f(p):\n    os.path.os.remove(p)\n",
+            "import pathlib\n\ndef f(p):\n    pathlib.os.remove(p)\n",
+            "import subprocess\n\ndef f(p, q):\n    subprocess.os.link(p, q)\n",
+            "import contextlib\n\ndef f(p):\n    contextlib.os.remove(p)\n",
+            "import dataclasses\n\ndef f(p):\n    dataclasses.sys.modules['os'].remove(p)\n",
+            "from subprocess import os\n",
+            "from pathlib import os as o\n",
+            "from os import sys\n",
+            "from os import path\n",
+            "import os\n\ndef f(p):\n    os.lockf(p, 0, 0)\n    os.system(p)\n",
+            "import shutil\n\ndef f(p):\n    shutil.rmtree(p)\n",
+            "def f(p):\n    open(p)\n",
+            "def f(p):\n    o = open\n    o(p)\n",
+            "from pathlib import Path\n\ndef f(p, q):\n    Path(p).move(q)\n",
+            "from pathlib import Path\n\ndef f(p, q):\n    Path.replace(Path(p), q)\n",
+            "from pathlib import Path\n\nclass P(Path):\n    def gone(self):\n        self._delete()\n",
+            "from pathlib import Path\n\nException = Path\n\nclass P(Exception):\n    pass\n",
+            "def f(p):\n    match p:\n        case object(unlink=u):\n            u()\n",
+            "def f(p):\n    p._delete()\n",
+            "class C:\n    def m(self):\n        self._copy_from(self)\n",
+            "import shutil\n\ndef f(cb, key=lambda shutil: shutil):\n    cb(shutil)\n",
+            helper + "def f(p):\n    state_folder.Path.unlink(p)\n",
+            helper + "def f(p, q):\n    state_folder.Path.replace(state_folder.Path(p), q)\n",
+            helper + "def f(p, q):\n    state_folder.Path(p).replace(q)\n",
+            helper + "def f(p):\n    state_folder.os.open(p, 0)\n",
+            helper + "def f(fd):\n    state_folder._open_below(fd, '..', True)\n",
+            "from treadle.shell.state_folder import Path\n",
+            "from treadle.shell.state_folder import _remove_entry\n",
+            "def f(p):\n    return p.parser.os\n",
+            "def f(p):\n    getattr(p, 'unlink')()\n",
+        ):
+            with self.subTest(source):
+                self.assertTrue(self.problems(source), source)
+
+    def test_a_plain_write_to_a_path_it_was_handed_is_refused(self):
+        for method in sorted(BANNED_METHODS - SHARED_METHOD_NAMES):
+            with self.subTest(method):
+                self.assertTrue(self.problems(f"def f(p):\n    p.{method}()\n"), method)
+
+    def test_ordinary_code_passes(self):
+        for source in (
+            "from dataclasses import dataclass\n\n@dataclass\nclass Step:\n    type: str\n    id: int\n    input: str\n",
+            "from treadle.shell.ledger import Ledger\n\ndef f(a, b):\n    return Ledger.open(a, b)\n",
+            "def f(text, moment, d):\n    return text.replace('a', 'b'), moment.replace(tzinfo=None), d.copy()\n",
+            "def f(record):\n    return record.exists(), record.rename('x'), record.resolve()\n",
+            "import json\nimport subprocess\n\ndef f(x):\n    subprocess.run(['git'])\n    return json.dumps(x)\n",
+        ):
+            with self.subTest(source):
+                self.assertEqual(self.problems(source), [])
+
+    def test_the_shared_names_are_all_banned_names(self):
+        self.assertLessEqual(SHARED_METHOD_NAMES, BANNED_METHODS)
+
+
 class TheShellLeavesTheStateFolderToTheHelper(unittest.TestCase):
     def test_every_allowed_call_has_a_reason_and_a_real_module(self):
         modules = {dotted_of(path) for path in shell_modules()}
@@ -974,7 +1132,25 @@ class TheShellLeavesTheStateFolderToTheHelper(unittest.TestCase):
                 self.assertGreater(len(reason.split()), 3, "give the reason this path is not under the state folder")
 
     def test_every_allowed_module_has_a_name_list_and_a_reason(self):
-        self.assertEqual(set(ALLOWED_IMPORTS), set(ALLOWED_NAMES))
+        self.assertEqual(set(ALLOWED_IMPORTS) | GUARDED_IMPORTS, set(ALLOWED_NAMES))
+        self.assertFalse(set(ALLOWED_IMPORTS) & GUARDED_IMPORTS)
+
+    def test_every_exception_has_a_reason_and_is_used_by_its_module(self):
+        paths = {dotted_of(path): path for path in shell_modules()}
+        for module, excepted in MODULE_EXCEPTIONS.items():
+            tree = ast.parse(paths[module].read_text(encoding="utf-8"))
+            used = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    used.update(alias.name.split(".")[0] for alias in node.names)
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    used.add(node.module.split(".")[0])
+                elif isinstance(node, ast.Name) and node.id == "open":
+                    used.add("open")
+            for name, reason in excepted.items():
+                with self.subTest((module, name)):
+                    self.assertIn(name, used, "an exception nothing uses: remove it")
+                    self.assertGreater(len(reason.split()), 3)
 
     def test_every_private_name_of_path_on_this_python_is_banned_or_known_to_be_text_only(self):
         import pathlib
