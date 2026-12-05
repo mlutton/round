@@ -201,6 +201,69 @@ class HookTests(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("submodule is not scanned", done.stdout)
 
+    def test_a_submodule_that_configuration_says_to_ignore_is_still_refused(self):
+        self.git("config", "diff.ignoreSubmodules", "all")
+        self.git("update-index", "--add", "--cacheinfo", "160000," + "1" * 40 + ",sub")
+        done = self.run_pre_commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("submodule is not scanned", done.stdout)
+
+    def test_configuration_for_relative_paths_leaves_no_entry_out(self):
+        (self.repo / "sub").mkdir()
+        self.write("a.txt", f"{MARKER}\n")
+        self.git("add", "a.txt")
+        self.git("config", "diff.relative", "true")
+        done = subprocess.run(
+            [str(HOOKS / "pre-commit")], cwd=self.repo / "sub", env=dict(self.env), text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+
+    def test_a_replace_ref_does_not_change_what_is_scanned(self):
+        self.write("clean.txt", "fine\n")
+        clean = self.git("hash-object", "-w", "clean.txt").stdout.strip()
+        self.write("a.txt", f"{MARKER}\n")
+        self.git("add", "a.txt")
+        self.git("replace", self.git("rev-parse", ":a.txt").stdout.strip(), clean)
+        done = self.run_pre_commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+
+    def test_a_replaced_head_commit_does_not_hide_a_staged_file(self):
+        self.write("base.txt", "base\n")
+        self.git("add", "base.txt")
+        self.assertEqual(self.commit("base").returncode, 0)
+        self.write("a.txt", f"{MARKER}\n")
+        self.git("add", "a.txt")
+        tree = self.git("write-tree").stdout.strip()
+        stand_in = self.git("commit-tree", tree, "-m", "stand in").stdout.strip()
+        self.git("replace", "HEAD", stand_in)
+        done = self.run_pre_commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("a.txt", done.stdout)
+
+    def test_a_staged_tag_id_is_refused_though_the_blob_it_points_at_is_clean(self):
+        self.write("clean.txt", "fine\n")
+        blob = self.git("hash-object", "-w", "clean.txt").stdout.strip()
+        self.git("tag", "-a", "-m", MARKER, "t", blob)
+        tag = self.git("rev-parse", "refs/tags/t").stdout.strip()
+        self.git("update-index", "--add", "--cacheinfo", f"100644,{tag},a.txt")
+        done = self.run_pre_commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("not a blob", done.stdout)
+
+    def test_an_unmerged_entry_is_refused_with_its_status_and_name(self):
+        self.write("a.txt", "fine\n")
+        blob = self.git("hash-object", "-w", "a.txt").stdout.strip()
+        stages = "".join(f"100644 {blob} {stage}\ta.txt\n" for stage in (1, 2, 3))
+        subprocess.run(
+            ["git", "update-index", "--index-info"], cwd=self.repo, env=dict(self.env),
+            input=stages, text=True, check=True,
+        )
+        done = self.run_pre_commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertIn("'U'", done.stdout)
+        self.assertIn("a.txt", done.stdout)
+
     def test_a_binary_staged_file_is_refused_by_a_scan_that_refuses_it(self):
         self.scan.write_text("#!/bin/sh\ncat >/dev/null\nexit 3\n")
         self.write("a.txt", "fine\n")
