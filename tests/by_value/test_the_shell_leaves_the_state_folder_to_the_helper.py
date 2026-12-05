@@ -13,7 +13,7 @@ The calls themselves are judged in every module, with an exception or not: every
 method must be on `ALLOWED_CALLS` (`WRAPPED`, `BANNED_MODULES` and `BANNED_METHODS` name them), and `Path` methods
 are judged by name on any receiver, since a path can arrive as an argument or a return value, which no import shows.
 So ordinary code that shares a name (`Ledger.open(...)`, `text.replace(a, b)`, `d.copy()`) needs an entry too. In a
-module with no exception `Path` read off a Treadle module is refused as well.
+module with no exception for `pathlib`, `Path` read off a Treadle module is refused as well.
 
 What it guards against. Plain and aliased use of the file-system calls in shell code (`os.open`, `import os as o`,
 `from pathlib import Path` then `Path(p).unlink()`, a module reached through another), written by accident or by
@@ -116,7 +116,7 @@ GUARDED_IMPORTS = frozenset({"fcntl", "os", "os.path", "pathlib", "shutil", "tem
 MODULE_EXCEPTIONS = {
     "treadle.shell.commands": {"pathlib": "substitute_support resolves the support path an item names"},
     "treadle.shell.inflight": {
-        "os": "take_in_flight and Held close the helper's descriptors and read the process id; no call opens a path",
+        "os": "try_lock, Pick.release, begin_pick and line_report close the helper's descriptors; begin_pick reads the process id",
         "pathlib": "annotations and Path values for the state folder and ledger it hands on; no call that reaches the disk",
     },
     "treadle.shell.ledger": {
@@ -394,7 +394,7 @@ def check_source(source: str, module: str) -> tuple[list[str], Counter]:
     tree = ast.parse(source)
     problems: list[str] = []
     found: Counter = Counter()
-    excepted = module in MODULE_EXCEPTIONS
+    has_pathlib = "pathlib" in MODULE_EXCEPTIONS.get(module, {})
     aliases = _aliases(tree, module, problems)
     _judge_structure(tree, aliases, problems)
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
@@ -415,7 +415,7 @@ def check_source(source: str, module: str) -> tuple[list[str], Counter]:
             else:
                 _judge_name(node, aliases, parents, enclosing, found, problems, line)
         elif isinstance(node, ast.Attribute):
-            _judge_attribute(node, aliases, parents, enclosing, found, problems, line, excepted)
+            _judge_attribute(node, aliases, parents, enclosing, found, problems, line, has_pathlib)
         elif isinstance(node, ast.MatchClass) and node.kwd_attrs:
             problems.append(f"{line} a class pattern with keywords ({', '.join(node.kwd_attrs)}) reads each as an attribute; match by position or test the value")
         elif isinstance(node, ast.arg) and node.arg in BANNED_DYNAMIC_BUILTINS | BANNED_CALL_BUILTINS:
@@ -615,7 +615,7 @@ def _judge_method_name(attr, node, enclosing, found, problems, line, own) -> Non
         problems.append(f"{line} uses .{attr}, which hands out a module")
 
 
-def _judge_attribute(node, aliases, parents, enclosing, found, problems, line, excepted) -> None:
+def _judge_attribute(node, aliases, parents, enclosing, found, problems, line, has_pathlib) -> None:
     attr = node.attr
     base = _resolve(node.value, aliases)
     resolved = None if base is None else f"{base}.{attr}"
@@ -624,7 +624,7 @@ def _judge_attribute(node, aliases, parents, enclosing, found, problems, line, e
         if segments[0] == "treadle":
             if any(segment in STDLIB for segment in segments[1:]):
                 problems.append(f"{line} reaches {resolved}, a standard library module a Treadle module imported itself")
-            if not excepted and attr == "Path":
+            if not has_pathlib and attr == "Path":
                 problems.append(f"{line} reaches {resolved}; {CHECKED_PACKAGE} modules get Path only by an exception for pathlib")
             if _treadle_private(segments):
                 problems.append(f"{line} reaches {resolved}; a name that starts with _ is private to its module")
@@ -665,7 +665,7 @@ EVERY_EXCEPTION = {name: "a planted reason" for name in sorted({m.split(".")[0] 
 
 
 def except_everything_for_the_planted_module(case: unittest.TestCase) -> None:
-    """These tests are about the calls judged inside a listed module."""
+    """These tests are about the calls judged inside a module with every exception."""
     MODULE_EXCEPTIONS["treadle.shell.planted"] = EVERY_EXCEPTION
     case.addCleanup(MODULE_EXCEPTIONS.pop, "treadle.shell.planted", None)
 
@@ -1102,7 +1102,16 @@ class AModuleWithNoException(unittest.TestCase):
             with self.subTest(method):
                 self.assertTrue(self.problems(f"def f(p):\n    p.{method}()\n"), method)
 
+    def test_path_read_off_a_treadle_module_needs_the_pathlib_exception_whatever_else_is_excepted(self):
+        source = "from treadle.shell import state_folder\n\ndef f(p):\n    return state_folder.Path(p)\n"
+        for name in ("fcntl", "open", "os", "shutil", "tempfile"):
+            with self.subTest(name), unittest.mock.patch.dict(MODULE_EXCEPTIONS, {"treadle.shell.fresh": {name: "a planted reason"}}):
+                self.assertTrue(any("reaches treadle.shell.state_folder.Path" in p for p in self.problems(source)))
+        with unittest.mock.patch.dict(MODULE_EXCEPTIONS, {"treadle.shell.fresh": {"pathlib": "a planted reason"}}):
+            self.assertEqual(self.problems(source), [])
+
     def test_ordinary_code_passes(self):
+        """Pins unchanged behaviour: these passed before."""
         for source in (
             "from dataclasses import dataclass\n\n@dataclass\nclass Step:\n    type: str\n    id: int\n    input: str\n",
             "import json\nimport subprocess\n\ndef f(x):\n    subprocess.run(['git'])\n    return json.dumps(x)\n",
